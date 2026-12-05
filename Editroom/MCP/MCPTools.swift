@@ -1602,7 +1602,7 @@ extension MCPTools {
                 f.id = made
                 f.freeze = true
                 f.grade = c.grade
-                f.transform = c.transform
+                f.transform = c.transform?.at(t - c.start)
                 q.clips.append(f)
                 q.resolveOverlaps(keeping: shifting.union([f.id]))
             }], model, who, draft)
