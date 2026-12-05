@@ -6,7 +6,7 @@ extension MCPTools {
     static let projectTools: [any MCPToolBody.Type] = [GetProject.self, SetSequence.self, AddTrack.self, SetTrack.self, Playback.self, History.self, AutoEdit.self, SaveProject.self, NewProject.self, OpenProject.self, Export.self, ExportStatus.self]
 
     struct GetProject: MCPToolBody {
-        static let definition = tool("get_project", "Get project", "The sequence (size, frame rate, length), tracks, and every clip with its id, track, times, source, grade, sound and transition.", readOnly: true)
+        static let definition = tool("get_project", "Get project", "The sequence (size, frame rate, length), tracks, and every clip with its id, track, times, source, grade, sound and transition. Also lists the build's capabilities by name.", readOnly: true)
         let call: Call
 
         func run() async throws -> [[String: Any]] {

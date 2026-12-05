@@ -322,6 +322,7 @@ enum MCPTools {
             "name": title,
             "sequence": ["width": p.width, "height": p.height, "fps": p.fps, "hdr": p.isHDR, "duration": round3(p.duration)],
             "playhead": round3(playhead),
+            "capabilities": capabilities,
             "tracks": tracks,
             "clips": clips,
             "markers": p.markerList.map { ["id": $0.id.uuidString, "time": round3($0.time), "name": $0.name, "color": $0.tint.rawValue] },
