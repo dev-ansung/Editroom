@@ -63,11 +63,52 @@ struct TextStyle: Codable, Hashable {
     var shadow: TextShadow?
     /// Extra space between letters, as a percent of the size (negative brings them closer); nil until one is set.
     var letterSpacing: Double?
+    /// How it comes on and goes off; nil until one is set.
+    var animation: TitleAnimation?
 
     var showsOutline: Bool { outline?.on == true && (outline?.width ?? 0) > 0 }
     var showsShadow: Bool { shadow?.on == true }
     /// The space added after each letter, in points at `size` points.
     func kern(atSize pt: CGFloat) -> CGFloat { CGFloat(letterSpacing ?? 0) / 100 * pt }
+}
+
+/// How a title comes on and goes off, on top of its fades. Rise, drop and pop move it; typewriter and words show it a
+/// letter or a word at a time.
+struct TitleAnimation: Codable, Hashable {
+    enum Entrance: String, Codable, CaseIterable { case none, rise, drop, pop, typewriter, words }
+    enum Exit: String, Codable, CaseIterable { case none, rise, drop, pop }
+    var entrance = Entrance.none
+    var exit = Exit.none
+    /// Seconds each takes; shortened together when the title is too short for both.
+    var inDuration = 0.6
+    var outDuration = 0.4
+
+    var isNone: Bool { entrance == .none && exit == .none }
+    var reveals: Bool { entrance == .typewriter || entrance == .words }
+}
+
+extension TitleAnimation.Entrance {
+    var label: String {
+        switch self {
+        case .none: "None"
+        case .rise: "Rise"
+        case .drop: "Drop"
+        case .pop: "Pop"
+        case .typewriter: "Typewriter"
+        case .words: "Word by Word"
+        }
+    }
+}
+
+extension TitleAnimation.Exit {
+    var label: String {
+        switch self {
+        case .none: "None"
+        case .rise: "Rise"
+        case .drop: "Drop"
+        case .pop: "Pop"
+        }
+    }
 }
 
 /// A title's outline. `width` is in points of a 1080-pixel-tall frame, like the text's size.

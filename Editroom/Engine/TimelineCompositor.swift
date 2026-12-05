@@ -55,13 +55,15 @@ struct RenderLayer {
     let adjust: Data?
     let fill: BackgroundFill?
     let blur: ClipBlur?
+    /// A title's entrance and exit (nil: none).
+    let motion: TitleMotion?
     /// A video layer's place in its file, for scrubbing from made-ahead frames (nil: not from them).
     let scrub: ScrubSource?
     /// True when the fitted source fills the entire canvas with no transparent edges (enables opaque occlusion culling).
     let fillsCanvas: Bool
 
     init(clip: Clip, source: Source, cube: Data? = nil, color: SourceColor = .standard, plan: TransitionPlan = TransitionPlan(),
-         scrub: ScrubSource? = nil, fillsCanvas: Bool = false) {
+         scrub: ScrubSource? = nil, fillsCanvas: Bool = false, titleSteps: [CIImage] = []) {
         self.scrub = scrub
         self.fillsCanvas = fillsCanvas
         self.cube = cube
@@ -78,6 +80,7 @@ struct RenderLayer {
                                                    levels: clip.levels.flatMap { $0.on ? $0 : nil }) : nil
         fill = footage ? clip.backgroundFill.flatMap { $0.on ? $0 : nil } : nil
         blur = footage ? clip.blur.flatMap { $0.on && $0.amount > 0 ? $0 : nil } : nil
+        motion = clip.kind == .text ? clip.text.animation.flatMap { $0.isNone ? nil : TitleMotion(animation: $0, steps: titleSteps) } : nil
         start = clip.start - plan.leadIn
         end = clip.end + plan.tailOut
         fadeStart = clip.start
@@ -99,6 +102,7 @@ struct RenderLayer {
         if fadeOut > 0 { o = min(o, outCurve.apply((fadeEnd - ft) / fadeOut)) }
         if let r = reveal, r.kind != .wipe { o *= r.progress(t) }
         if let c = conceal { o *= 1 - c.progress(t) }
+        if let motion { o *= motion.state(at: t, start: fadeStart, end: fadeEnd, height: 0).alpha }
         return max(0, min(1, o))
     }
 
@@ -122,6 +126,63 @@ struct RenderLayer {
             guard abs(tf.x) <= margin + 1e-4, abs(tf.y) <= margin + 1e-4 else { return false }
         }
         return true
+    }
+}
+
+/// A title's entrance and exit at a moment: how far it's moved, how big it is, how much shows, and for a reveal,
+/// which of its pictures.
+struct TitleMotion {
+    let animation: TitleAnimation
+    /// For typewriter and words: the title with more showing at each step, the last whole.
+    let steps: [CIImage]
+
+    struct State {
+        /// Pixels up (Core Image's y runs up).
+        var dy = 0.0
+        var scale = 1.0
+        var alpha = 1.0
+        /// The reveal picture to show instead of the whole title.
+        var step: Int?
+    }
+
+    /// How far a rise or drop travels, as a part of the frame's height.
+    static let travel = 0.06
+
+    func state(at t: Double, start: Double, end: Double, height: Double) -> State {
+        var s = State()
+        var i = animation.entrance == .none ? 0 : max(0.05, animation.inDuration)
+        var o = animation.exit == .none ? 0 : max(0.05, animation.outDuration)
+        let length = max(0, end - start)
+        if i + o > length, i + o > 0 { let k = length / (i + o); i *= k; o *= k }
+        let reach = Self.travel * height
+        if i > 0 {
+            let p = min(max((t - start) / i, 0), 1)
+            let eased = 1 - pow(1 - p, 3)
+            switch animation.entrance {
+            case .none: break
+            case .rise: s.dy = -(1 - eased) * reach; s.alpha = eased
+            case .drop: s.dy = (1 - eased) * reach; s.alpha = eased
+            case .pop:
+                // Overshoots a little before settling.
+                let c = 1.70158, q = p - 1
+                s.scale = 0.85 + 0.15 * (1 + (c + 1) * q * q * q + c * q * q)
+                s.alpha = min(1, p / 0.4)
+            case .typewriter, .words:
+                let shown = Int(p * Double(steps.count))
+                if shown == 0 { s.alpha = 0 } else if shown < steps.count { s.step = shown - 1 }
+            }
+        }
+        if o > 0 {
+            let q = min(max((end - t) / o, 0), 1)
+            let gone = (1 - q) * (1 - q)
+            switch animation.exit {
+            case .none: break
+            case .rise: s.dy += gone * reach; s.alpha *= q
+            case .drop: s.dy -= gone * reach; s.alpha *= q
+            case .pop: s.scale *= 1 - 0.15 * gone; s.alpha *= q
+            }
+        }
+        return s
     }
 }
 
@@ -342,6 +403,17 @@ class TimelineCompositor: NSObject, AVVideoCompositing {
                 if instruction.hdr { image = image.matchedToWorkingSpace(from: layer.color.isHDR ? hlg : rec709) ?? image }
             case .image(let img):
                 image = img
+                if let motion = layer.motion {
+                    let s = motion.state(at: t, start: layer.fadeStart, end: layer.fadeEnd, height: size.height)
+                    if let k = s.step, motion.steps.indices.contains(k) { image = motion.steps[k] }
+                    if abs(s.scale - 1) > 1e-4 {
+                        let c = CGPoint(x: img.extent.midX, y: img.extent.midY)
+                        image = image.transformed(by: CGAffineTransform(translationX: -c.x, y: -c.y)
+                            .concatenating(CGAffineTransform(scaleX: s.scale, y: s.scale))
+                            .concatenating(CGAffineTransform(translationX: c.x, y: c.y)))
+                    }
+                    if abs(s.dy) > 1e-3 { image = image.transformed(by: CGAffineTransform(translationX: 0, y: s.dy)) }
+                }
             case .color(let color):
                 // HDR: a solid's colour is SDR (sRGB), at standard white at most.
                 let c = instruction.hdr ? CIColor(red: color.red, green: color.green, blue: color.blue, alpha: color.alpha, colorSpace: sRGB) ?? color : color

@@ -846,6 +846,10 @@ enum MCPTools {
             d["text"] = c.text.string
             d["style"] = ["font": c.text.fontName.isEmpty ? "System" : c.text.fontName, "size": round3(c.text.size), "bold": c.text.bold,
                           "letter_spacing": round3(c.text.letterSpacing ?? 0),
+                          "animation_in": (c.text.animation?.entrance ?? .none).rawValue,
+                          "animation_out": (c.text.animation?.exit ?? .none).rawValue,
+                          "animation_in_duration": round3(c.text.animation?.inDuration ?? TitleAnimation().inDuration),
+                          "animation_out_duration": round3(c.text.animation?.outDuration ?? TitleAnimation().outDuration),
                           "color": hex(c.text.color), "x": round3(c.text.x), "y": round3(c.text.y)]
         }
         if c.kind == .solid { d["color"] = hex(c.color) }
@@ -1018,6 +1022,12 @@ extension MCPTools {
                  ["clip_id": str("A title clip's id."), "text": str("The words."), "font": str("A font family installed on this Mac, or \"System\"."),
                   "size": num("Points, for a 1080-pixel-tall frame (12...600; default 110)."), "bold": ["type": "boolean"],
                   "letter_spacing": num("Extra space between letters, as a percent of the size (-20...100; default 0). 10-30 suits wide, airy capitals."),
+                  "animation_in": ["type": "string", "enum": TitleAnimation.Entrance.allCases.map(\.rawValue),
+                                   "description": "How it comes on: rise (up into place), drop (down into place), pop (grows in with a little overshoot), typewriter (a letter at a time), words (a word at a time), none. Each fades in as it moves; it adds to any set_audio fade."],
+                  "animation_out": ["type": "string", "enum": TitleAnimation.Exit.allCases.map(\.rawValue),
+                                    "description": "How it goes off: rise (up and away), drop (down and away), pop (shrinks), none. Each fades out as it moves."],
+                  "animation_in_duration": num("Seconds the entrance takes (0.1...3; default 0.6). A typewriter of a long title wants longer."),
+                  "animation_out_duration": num("Seconds the exit takes (0.1...3; default 0.4)."),
                   "color": str("Hex, like #FFFFFF."), "x": num("Its centre across, 0 (left) to 1 (right)."), "y": num("Its centre down, 0 (top) to 1 (bottom)."),
                   "outline": ["type": "boolean", "description": "An outline round the letters, on or off."],
                   "outline_color": str("Hex, like #000000 (turns the outline on)."),
@@ -1471,6 +1481,18 @@ extension MCPTools {
             let size = double(args["size"]).map { $0.clamped(to: 12...600) }
             let bold = args["bold"] as? Bool
             let spacing = double(args["letter_spacing"]).map { $0.clamped(to: -20...100) }
+            var entrance: TitleAnimation.Entrance?, exit: TitleAnimation.Exit?
+            if let v = args["animation_in"] as? String {
+                guard let e = TitleAnimation.Entrance(rawValue: v) else { throw MCPToolError("animation_in is one of \(TitleAnimation.Entrance.allCases.map(\.rawValue).joined(separator: ", ")).") }
+                entrance = e
+            }
+            if let v = args["animation_out"] as? String {
+                guard let e = TitleAnimation.Exit(rawValue: v) else { throw MCPToolError("animation_out is one of \(TitleAnimation.Exit.allCases.map(\.rawValue).joined(separator: ", ")).") }
+                exit = e
+            }
+            let inDuration = double(args["animation_in_duration"]).map { $0.clamped(to: 0.1...3) }
+            let outDuration = double(args["animation_out_duration"]).map { $0.clamped(to: 0.1...3) }
+            let animationSet = entrance != nil || exit != nil || inDuration != nil || outDuration != nil
             let x = double(args["x"]).map { $0.clamped(to: 0...1) }, y = double(args["y"]).map { $0.clamped(to: 0...1) }
             let outlineOn = args["outline"] as? Bool, outlineColor = try colorArg(args["outline_color"])
             let outlineWidth = double(args["outline_width"]).map { $0.clamped(to: 1...40) }
@@ -1480,8 +1502,8 @@ extension MCPTools {
             let shadowDistance = double(args["shadow_distance"]).map { $0.clamped(to: 0...60) }
             let outlineSet = outlineOn != nil || outlineColor != nil || outlineWidth != nil
             let shadowSet = shadowOn != nil || shadowColor != nil || shadowOpacity != nil || shadowBlur != nil || shadowDistance != nil
-            guard font != nil || color != nil || words != nil || size != nil || bold != nil || spacing != nil || x != nil || y != nil || outlineSet || shadowSet else {
-                throw MCPToolError("Give at least one of text, font, size, bold, letter_spacing, color, x, y, outline…, shadow….")
+            guard font != nil || color != nil || words != nil || size != nil || bold != nil || spacing != nil || x != nil || y != nil || outlineSet || shadowSet || animationSet else {
+                throw MCPToolError("Give at least one of text, font, size, bold, letter_spacing, color, x, y, outline…, shadow…, animation….")
             }
             var edits: [MagicEdit] = []
             if let words { edits.append(.type(c.id, words)) }
@@ -1492,6 +1514,14 @@ extension MCPTools {
                 if let size { q.clips[i].text.size = size }
                 if let bold { q.clips[i].text.bold = bold }
                 if let spacing { q.clips[i].text.letterSpacing = spacing }
+                if animationSet {
+                    var a = q.clips[i].text.animation ?? TitleAnimation()
+                    if let entrance { a.entrance = entrance }
+                    if let exit { a.exit = exit }
+                    if let inDuration { a.inDuration = inDuration }
+                    if let outDuration { a.outDuration = outDuration }
+                    q.clips[i].text.animation = a.isNone ? nil : a
+                }
                 if let x { q.clips[i].text.x = x }
                 if let y { q.clips[i].text.y = y }
                 if outlineSet {
