@@ -17,20 +17,23 @@ final class MediaRuntime: @unchecked Sendable {
     var naturalSize = CGSize.zero
     /// How the picture is encoded: standard, HDR or Log.
     var sourceColor = SourceColor.standard
+    /// The picture carries transparency (ProRes 4444 or HEVC with alpha), so it's decoded with its alpha and
+    /// shows the tracks below where it's clear.
+    var hasAlpha = false
     /// The file's sound played backwards, once it's been made.
     var reversedAudio: (asset: AVURLAsset, track: AVAssetTrack, range: CMTimeRange)?
     /// Its sound split for Voice Isolation (the voice, everything else), once it's been made.
     var enhancedAudio: [(asset: AVURLAsset, track: AVAssetTrack, range: CMTimeRange)]?
     /// Frames for playing the picture backwards.
     lazy var reverseFrames: ReverseFrames? = videoTrack.map {
-        ReverseFrames(asset: asset, track: $0, naturalSize: naturalSize, tenBit: !sourceColor.isStandard,
+        ReverseFrames(asset: asset, track: $0, naturalSize: naturalSize, tenBit: !sourceColor.isStandard, alpha: hasAlpha,
                       readSettings: sourceColor.readSettings)
     }
     /// HDR clips' frames kept in HDR (HLG, Rec.2020), for an HDR project playing them backwards. PQ is
     /// converted to HLG as it's read, so an HDR project has one kind of HDR.
     lazy var hdrFrames: ReverseFrames? = videoTrack.flatMap { track in
         sourceColor == .hlg || sourceColor == .pq
-            ? ReverseFrames(asset: asset, track: track, naturalSize: naturalSize, tenBit: true, readSettings: SourceColor.hlgReadSettings)
+            ? ReverseFrames(asset: asset, track: track, naturalSize: naturalSize, tenBit: true, alpha: hasAlpha, readSettings: SourceColor.hlgReadSettings)
             : nil
     }
     var generator: FrameGrabber?
@@ -362,6 +365,7 @@ final class MediaStore: ObservableObject {
                 info.fps = Double(rate)
                 rt.orientation = orientation(for: tf)
                 rt.sourceColor = SourceColor.of(t)
+                rt.hasAlpha = (try? await t.load(.formatDescriptions))?.contains(where: Self.containsAlpha) ?? false
             } else if t.mediaType == .audio, rt.audioTrack == nil {
                 guard let (decodable, range, scale) = try? await t.load(.isDecodable, .timeRange, .naturalTimeScale),
                       decodable, range.duration.seconds > 0 else { continue }
@@ -377,6 +381,11 @@ final class MediaStore: ObservableObject {
         if rt.videoTrack != nil { info.duration = rt.videoRange.end.seconds }
         guard info.duration.isFinite, info.duration > 0 else { return nil }
         return (rt, info)
+    }
+
+    nonisolated static func containsAlpha(_ format: CMFormatDescription) -> Bool {
+        let ext = CMFormatDescriptionGetExtensions(format) as? [String: Any] ?? [:]
+        return ext[kCMFormatDescriptionExtension_ContainsAlphaChannel as String] as? Bool ?? false
     }
 
     nonisolated static func orientation(for t: CGAffineTransform) -> CGImagePropertyOrientation {
