@@ -83,8 +83,7 @@ final class ReverseFrames: @unchecked Sendable {
             self.reader = reader
             self.output = output
 
-            let longSide = max(naturalSize.width, naturalSize.height)
-            let scale = longSide > CGFloat(limit) * 1.02 ? CGFloat(limit) / longSide : 1
+            let scale = ReverseFrames.readScale(naturalSize: naturalSize, limit: limit, pixelFormat: pixelFormat)
             if scale < 1 {
                 var s: VTPixelTransferSession?
                 VTPixelTransferSessionCreate(allocator: nil, pixelTransferSessionOut: &s)
@@ -157,12 +156,25 @@ final class ReverseFrames: @unchecked Sendable {
     /// Extra reader settings: SDR Rec.709 for HDR, so AVFoundation converts it as it's read.
     private let readSettings: [String: Any]
 
-    init(asset: AVAsset, track: AVAssetTrack, naturalSize: CGSize, tenBit: Bool = false, readSettings: [String: Any] = [:]) {
+    /// How much frames are shrunk as they're read, to `limit` pixels on the long side. Frames with alpha aren't:
+    /// VideoToolbox's scaler darkens their colour, so Core Image scales them in the compositor instead.
+    static func readScale(naturalSize: CGSize, limit: Int, pixelFormat: OSType) -> CGFloat {
+        guard pixelFormat != kCVPixelFormatType_32BGRA, pixelFormat != kCVPixelFormatType_64RGBAHalf else { return 1 }
+        let longSide = max(naturalSize.width, naturalSize.height)
+        return longSide > CGFloat(limit) * 1.02 ? CGFloat(limit) / longSide : 1
+    }
+
+    init(asset: AVAsset, track: AVAssetTrack, naturalSize: CGSize, tenBit: Bool = false, alpha: Bool = false, readSettings: [String: Any] = [:]) {
         self.readSettings = readSettings
         self.asset = asset
         self.track = track
         self.naturalSize = naturalSize
-        pixelFormat = tenBit ? kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        pixelFormat = switch (alpha, tenBit) {
+        case (true, true): kCVPixelFormatType_64RGBAHalf
+        case (true, false): kCVPixelFormatType_32BGRA
+        case (false, true): kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
+        case (false, false): kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        }
         let rate = Double(track.nominalFrameRate)
         fps = rate > 1 ? rate : 30
         Self.registryLock.lock()
@@ -318,8 +330,7 @@ final class ReverseFrames: @unchecked Sendable {
                                        end: CMTime(seconds: end, preferredTimescale: 60000))
         guard reader.startReading() else { return [] }
 
-        let longSide = max(naturalSize.width, naturalSize.height)
-        let scale = longSide > CGFloat(limit) * 1.02 ? CGFloat(limit) / longSide : 1
+        let scale = ReverseFrames.readScale(naturalSize: naturalSize, limit: limit, pixelFormat: pixelFormat)
         var session: VTPixelTransferSession?
         var pool: CVPixelBufferPool?
         let w = Int((naturalSize.width * scale / 2).rounded()) * 2
