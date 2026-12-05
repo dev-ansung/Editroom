@@ -151,6 +151,13 @@ extension ClipTransform {
                              rotation: abs(rotation) < 1e-9 ? nil : rotation)
     }
 
+    /// True when the picture, framed as at `u` seconds into the clip, still covers the whole frame.
+    func coversFrame(at u: Double) -> Bool {
+        guard let tf = at(u) else { return true }
+        let margin = (tf.scale - 1) / 2 + 1e-4
+        return tf.rotation == nil && tf.scale >= 1 - 1e-4 && abs(tf.x) <= margin && abs(tf.y) <= margin
+    }
+
     /// The framing at `u` seconds into the clip, with any keyframes, zoom or X/Y move applied; nil when that's the
     /// plain full frame.
     func at(_ u: Double) -> ClipTransform? {
