@@ -121,7 +121,12 @@ enum MCPTools {
             tool("playback", "Playback", "Play, pause or move the playhead.", ["action": ["type": "string", "enum": ["play", "pause", "seek"]], "time": num("For seek.")], required: ["action"]),
             tool("history", "Undo or redo", "Undoes or redoes the last change (each tool call is one change).", ["action": ["type": "string", "enum": ["undo", "redo"]]], required: ["action"]),
             tool("auto_edit", "Auto edit", "Builds a whole cut from the library on its own: best moments, cut to the beat of a song if there is one, titled. Replaces what's on the timeline (one undo brings it back)."),
-            tool("save_project", "Save project", "Saves the project to its file. A project that's never been saved has to be saved by the person."),
+            tool("save_project", "Save project", "Saves the project to its file. path (a .room file) saves it there instead: needed the first time, and afterwards it saves a copy there and keeps working in the copy. It never replaces another file.",
+                 ["path": str("An absolute path for a .room file, in a folder that exists.")]),
+            tool("new_project", "New project", "Opens a new, empty project in a tab of its own and puts it in front; the other tabs keep their work. Every tool then works on the new one. Its media library starts empty.",
+                 ["width": ["type": "integer"], "height": ["type": "integer"], "fps": num("23.976, 24, 25, 29.97, 30, 50, 59.94, 60, 100, 119.88 or 120.")]),
+            tool("open_project", "Open project", "Opens a .room project in a tab of its own (or brings it to the front if it's open) and puts it in front. Every tool then works on it.",
+                 ["path": str("An absolute path to a .room file.")], required: ["path"]),
         ] + moreDefinitions
     }
 
@@ -610,9 +615,54 @@ enum MCPTools {
 
         case "save_project":
             try notInMagic()
-            guard model.fileURL != nil else { throw MCPToolError("This project has never been saved; ask the person to save it (File > Save).") }
-            model.save()
-            return text("Saved.")
+            guard let path = args["path"] as? String else {
+                guard model.fileURL != nil else { throw MCPToolError("This project has never been saved: give a path for it.") }
+                model.save()
+                return json(["saved": model.fileURL?.path ?? ""])
+            }
+            var url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath).standardizedFileURL
+            guard (path as NSString).expandingTildeInPath.hasPrefix("/") else { throw MCPToolError("Give an absolute path.") }
+            if url.pathExtension.lowercased() != "room" { url.appendPathExtension("room") }
+            var isDir: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: url.deletingLastPathComponent().path, isDirectory: &isDir), isDir.boolValue else {
+                throw MCPToolError("There's no folder \(url.deletingLastPathComponent().path).")
+            }
+            if FileManager.default.fileExists(atPath: url.path), url != model.fileURL?.standardizedFileURL {
+                throw MCPToolError("\(url.lastPathComponent) already exists there; pick another name.")
+            }
+            guard model.save(to: url) else { throw MCPToolError("Couldn't save to \(url.path).") }
+            return json(["saved": url.path])
+
+        case "new_project":
+            try notInMagic()
+            var size: (Int, Int)?
+            if let w = args["width"] as? Int, let h = args["height"] as? Int {
+                guard w >= 16, h >= 16, w <= 8192, h <= 8192 else { throw MCPToolError("Width and height are 16…8192.") }
+                size = (w, h)
+            }
+            let fps = (args["fps"] as? Double).map(EditorModel.standardFPS)
+            let workspace = Workspace.shared
+            let before = workspace.active
+            workspace.newTab()
+            let fresh = workspace.active
+            guard fresh !== before else { throw MCPToolError("A new project can't be opened right now.") }
+            if let size { fresh.setSequence(width: size.0, height: size.1) }
+            if let fps { fresh.setFPS(fps) }
+            return json(["name": fresh.title, "width": fresh.project.width, "height": fresh.project.height, "fps": fresh.project.fps,
+                         "tabs": workspace.tabs.count])
+
+        case "open_project":
+            try notInMagic()
+            guard let path = args["path"] as? String else { throw MCPToolError("Give the project's path.") }
+            let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath).standardizedFileURL
+            guard EditorModel.isProjectFile(url) else { throw MCPToolError("\(url.lastPathComponent) isn't an Editroom project (.room).") }
+            guard FileManager.default.fileExists(atPath: url.path) else { throw MCPToolError("There's no file at \(url.path).") }
+            let workspace = Workspace.shared
+            workspace.open(url)
+            let front = workspace.active
+            for _ in 0..<250 where front.openPath != url.path { try? await Task.sleep(nanoseconds: 20_000_000) }
+            guard front.openPath == url.path else { throw MCPToolError("Couldn't open \(url.lastPathComponent).") }
+            return json(["name": front.title, "path": url.path, "clips": front.project.clips.count, "media": front.project.assets.count])
 
         default:
             if let out = try await callMore(name, args, model: model, who: who, draft: draft) { return out }

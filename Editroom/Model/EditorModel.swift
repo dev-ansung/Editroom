@@ -3112,8 +3112,16 @@ final class EditorModel: ObservableObject {
         panel.allowedContentTypes = [UTType(filenameExtension: "room") ?? .json]
         panel.nameFieldStringValue = title + ".room"
         guard panel.runModal() == .OK, let url = panel.url else { return }
+        save(to: url)
+    }
+
+    /// Saves to `url` as Save As would, without its panel. False if it couldn't be written.
+    @discardableResult
+    func save(to url: URL) -> Bool {
         write(to: url)
+        guard fileURL == url, !isDirty else { return false }
         noteRecent(url)
+        return true
     }
 
     /// Self-tests: saves as Save As would, without its panel.
