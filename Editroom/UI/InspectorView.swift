@@ -135,11 +135,11 @@ struct InspectorView: View {
                 }
             }
             InspectorSection("Style") {
-                ParamRow(icon: .symbol("textformat.size"), label: "Size", value: track.style.size, range: CaptionStyle.sizeRange,
+                ParamRow(icon: .symbol("textformat.size"), label: "Size", value: track.style.size, range: ParamSpec.captionSize.sliderRange,
                          format: { "\(Int($0.rounded()))" },
                          onEditing: { if !$0 { model.commitLive() } },
                          onChange: { v in model.setCaptionStyle(live: true) { $0.size = v.rounded() } })
-                ParamRow(icon: .symbol("arrow.up.and.down"), label: "Position", value: track.style.y * 100, range: 10...95,
+                ParamRow(icon: .symbol("arrow.up.and.down"), label: "Position", value: track.style.y * 100, range: ParamSpec.captionPosition.sliderRange,
                          format: { "\(Int($0.rounded()))%" },
                          onEditing: { if !$0 { model.commitLive() } },
                          onChange: { v in model.setCaptionStyle(live: true) { $0.y = (v / 100 * 1000).rounded() / 1000 } })
@@ -281,7 +281,7 @@ struct InspectorView: View {
                              marked: offSpeed || ramped || offGain) {
                 if let first = audio.first {
                     ParamRow(icon: .symbol("speaker.wave.2"), label: "Volume",
-                             value: first.gainDB, range: -60...12, format: formatDB,
+                             value: first.gainDB, range: ParamSpec.gainDB.sliderRange, format: formatDB,
                              onEditing: { if !$0 { model.commitLive() } },
                              onChange: { v in
                                  let audioIDs = Set(audio.map(\.id))
@@ -292,7 +292,7 @@ struct InspectorView: View {
                 }
                 if let first = sourced.first {
                     ParamRow(icon: .symbol("clock.arrow.circlepath"), label: "Speed",
-                             value: first.speed * 100, range: 10...5000, logarithmic: true,
+                             value: first.speed * 100, range: ParamSpec.speed.sliderRange, logarithmic: true,
                              format: { "\(Int($0.rounded()))%" },
                              onEditing: { began in
                                  if began {
@@ -379,7 +379,7 @@ struct InspectorView: View {
                                                                   remove: { effect(ids) { $0.voiceIsolation = nil } }),
                              accessory: AnyView(CaptionEye(on: e.on) { effect(ids) { $0.voiceIsolation?.on.toggle() } }),
                              status: AnyView(EnhanceStatus(media: model.media, files: files))) {
-                ParamRow(icon: .symbol("waveform"), label: "Amount", value: e.amount, range: 0...100,
+                ParamRow(icon: .symbol("waveform"), label: "Amount", value: e.amount, range: ParamSpec.voiceIsolation.sliderRange,
                          format: { "\(Int($0.rounded()))%" }, onEditing: done,
                          onChange: { v in liveEffect(ids) { $0.voiceIsolation?.amount = v.rounded() } })
                     .opacity(e.on ? 1 : 0.5)
@@ -482,13 +482,13 @@ struct InspectorView: View {
                         }
                         .frame(width: 150)
                     }
-                    ParamRow(icon: .symbol("swatchpalette"), label: "Hue", value: shift.hue, range: -180...180,
+                    ParamRow(icon: .symbol("swatchpalette"), label: "Hue", value: shift.hue, range: ParamSpec.hue.sliderRange,
                              format: { v in let n = Int(v.rounded()); return (n > 0 ? "+" : "") + "\(n)°" }, onEditing: done,
                              onChange: { v in setShift { $0.hue = v.rounded() } }, labelWidth: 66)
-                    ParamRow(icon: .symbol("drop.halffull"), label: "Saturation", value: shift.saturation, range: -100...100,
+                    ParamRow(icon: .symbol("drop.halffull"), label: "Saturation", value: shift.saturation, range: ParamSpec.hueSaturation.sliderRange,
                              format: { v in let n = Int(v.rounded()); return (n > 0 ? "+" : "") + "\(n)" }, onEditing: done,
                              onChange: { v in setShift { $0.saturation = v.rounded() } }, labelWidth: 66)
-                    ParamRow(icon: .symbol("sun.max"), label: "Lightness", value: shift.lightness, range: -100...100,
+                    ParamRow(icon: .symbol("sun.max"), label: "Lightness", value: shift.lightness, range: ParamSpec.lightness.sliderRange,
                              format: { v in let n = Int(v.rounded()); return (n > 0 ? "+" : "") + "\(n)" }, onEditing: done,
                              onChange: { v in setShift { $0.lightness = v.rounded() } }, labelWidth: 66)
                 }
@@ -518,7 +518,7 @@ struct InspectorView: View {
                                         liveEffect(ids) { $0.levels?.midtones = g }
                                     },
                                     onEnd: { done(false) })
-                    ParamRow(icon: .symbol("circle.lefthalf.filled"), label: "Black", value: lv.black, range: 0...254,
+                    ParamRow(icon: .symbol("circle.lefthalf.filled"), label: "Black", value: lv.black, range: ParamSpec.levelsBlack.sliderRange,
                              format: { "\(Int($0.rounded()))" }, onEditing: done,
                              onChange: { v in liveEffect(ids) { clip in let top = clip.levels?.white ?? 255; clip.levels?.black = min(v.rounded(), top - 1) } },
                              labelWidth: 66)
@@ -531,7 +531,7 @@ struct InspectorView: View {
                                  liveEffect(ids) { $0.levels?.midtones = g }
                              },
                              labelWidth: 66)
-                    ParamRow(icon: .symbol("sun.max"), label: "White", value: lv.white, range: 1...255,
+                    ParamRow(icon: .symbol("sun.max"), label: "White", value: lv.white, range: ParamSpec.levelsWhite.sliderRange,
                              format: { "\(Int($0.rounded()))" }, onEditing: done,
                              onChange: { v in liveEffect(ids) { clip in let bottom = clip.levels?.black ?? 0; clip.levels?.white = max(v.rounded(), bottom + 1) } },
                              labelWidth: 66)
@@ -548,13 +548,13 @@ struct InspectorView: View {
                                                         remove: { effect(ids) { $0.mask = nil } }),
                              accessory: AnyView(CaptionEye(on: m.on) { effect(ids) { $0.mask?.on.toggle() } })) {
                 Group {
-                    ParamRow(icon: .symbol("square.dashed"), label: "Corners", value: m.corners, range: 0...100,
+                    ParamRow(icon: .symbol("square.dashed"), label: "Corners", value: m.corners, range: ParamSpec.maskCorners.sliderRange,
                              format: { "\(Int($0.rounded()))%" }, onEditing: done,
                              onChange: { v in liveEffect(ids) { $0.mask?.corners = v.rounded() } })
-                    ParamRow(icon: .symbol("aqi.medium"), label: "Feather", value: m.feather, range: 0...200,
+                    ParamRow(icon: .symbol("aqi.medium"), label: "Feather", value: m.feather, range: ParamSpec.maskFeather.sliderRange,
                              format: { "\(Int($0.rounded()))" }, onEditing: done,
                              onChange: { v in liveEffect(ids) { $0.mask?.feather = v.rounded() } })
-                    ParamRow(icon: .symbol("shadow"), label: "Shadow", value: m.shadow ?? 0, range: 0...100,
+                    ParamRow(icon: .symbol("shadow"), label: "Shadow", value: m.shadow ?? 0, range: ParamSpec.maskShadow.sliderRange,
                              format: { "\(Int($0.rounded()))" }, onEditing: done,
                              onChange: { v in liveEffect(ids) { $0.mask?.shadow = v.rounded() } })
                 }
@@ -574,10 +574,10 @@ struct InspectorView: View {
                         Segments(options: ["Green", "Blue"], selected: k.blue ? 1 : 0) { i in effect(ids) { $0.greenScreen?.blue = i == 1 } }
                             .frame(width: 150)
                     }
-                    ParamRow(icon: .symbol("slider.horizontal.3"), label: "Amount", value: k.threshold, range: 0...100,
+                    ParamRow(icon: .symbol("slider.horizontal.3"), label: "Amount", value: k.threshold, range: ParamSpec.keyThreshold.sliderRange,
                              format: { "\(Int($0.rounded()))" }, onEditing: done,
                              onChange: { v in liveEffect(ids) { $0.greenScreen?.threshold = v.rounded() } })
-                    ParamRow(icon: .symbol("aqi.medium"), label: "Feather", value: k.feather, range: 0...100,
+                    ParamRow(icon: .symbol("aqi.medium"), label: "Feather", value: k.feather, range: ParamSpec.keyFeather.sliderRange,
                              format: { "\(Int($0.rounded()))" }, onEditing: done,
                              onChange: { v in liveEffect(ids) { $0.greenScreen?.feather = v.rounded() } })
                 }
@@ -593,10 +593,10 @@ struct InspectorView: View {
                                                                    remove: { effect(ids) { $0.backgroundFill = nil } }),
                              accessory: AnyView(CaptionEye(on: f.on) { effect(ids) { $0.backgroundFill?.on.toggle() } })) {
                 Group {
-                    ParamRow(icon: .symbol("aqi.medium"), label: "Blur", value: f.blur, range: 0...100,
+                    ParamRow(icon: .symbol("aqi.medium"), label: "Blur", value: f.blur, range: ParamSpec.fillBlur.sliderRange,
                              format: { "\(Int($0.rounded()))" }, onEditing: done,
                              onChange: { v in liveEffect(ids) { $0.backgroundFill?.blur = v.rounded() } })
-                    ParamRow(icon: .symbol("circle.lefthalf.filled"), label: "Dim", value: f.dim, range: 0...100,
+                    ParamRow(icon: .symbol("circle.lefthalf.filled"), label: "Dim", value: f.dim, range: ParamSpec.fillDim.sliderRange,
                              format: { "\(Int($0.rounded()))" }, onEditing: done,
                              onChange: { v in liveEffect(ids) { $0.backgroundFill?.dim = v.rounded() } })
                 }
@@ -611,7 +611,7 @@ struct InspectorView: View {
                                                         reset: b == ClipBlur(on: b.on) ? nil : { effect(ids) { $0.blur = ClipBlur(on: b.on) } },
                                                         remove: { effect(ids) { $0.blur = nil } }),
                              accessory: AnyView(CaptionEye(on: b.on) { effect(ids) { $0.blur?.on.toggle() } })) {
-                ParamRow(icon: .symbol("aqi.medium"), label: "Amount", value: b.amount, range: 0...100,
+                ParamRow(icon: .symbol("aqi.medium"), label: "Amount", value: b.amount, range: ParamSpec.blurAmount.sliderRange,
                          format: { "\(Int($0.rounded()))" }, onEditing: done,
                          onChange: { v in liveEffect(ids) { $0.blur?.amount = v.rounded() } })
                     .opacity(b.on ? 1 : 0.5)
@@ -763,14 +763,14 @@ struct InspectorView: View {
         }), collapsedByDefault: true, marked: !tf.isIdentity) {
             ParamRow(icon: .symbol("arrow.up.left.and.arrow.down.right"), label: "Scale", value: tf.scale * 100,
                      // Whole numbers, so it fits beside the zoom button (a typed 128.4 is kept, shown as 128%).
-                     range: 5...1000, logarithmic: true, step: 1, format: { "\(Int($0.rounded()))%" },
+                     range: ParamSpec.scale.sliderRange, logarithmic: true, step: 1, format: { "\(Int($0.rounded()))%" },
                      onEditing: { began in
                          // Zooming: show the zoomed-in framing while its scale is set.
                          if began, clips.count == 1 { model.showZoomed(clips[0].id) }
                          done(began)
                      },
                      onChange: { v in live { t in
-                         t.scale = ((v * 10).rounded() / 1000).clamped(to: ClipTransform.scaleRange)
+                         t.scale = ((v * 10).rounded() / 1000).clamped(to: ParamSpec.scale.range)
                          t.clampOffsets()
                      } },
                      inside: AnyView(RampButton(on: clips.allSatisfy { $0.transform?.zoom != nil },
@@ -920,10 +920,10 @@ struct InspectorView: View {
                 .transition(.opacity)
             }
             ParamRow(icon: .symbol("rotate.right"), label: "Rotation", value: tf.rotation ?? 0,
-                     range: -180...180, step: 1, format: { "\(Int($0.rounded()))°" },
+                     range: ParamSpec.rotation.sliderRange, step: 1, format: { "\(Int($0.rounded()))°" },
                      onEditing: done,
                      onChange: { v in live { t in
-                         let deg = v.rounded().clamped(to: ClipTransform.rotationRange)
+                         let deg = v.rounded().clamped(to: ParamSpec.rotation.range)
                          t.rotation = abs(deg) < 1e-9 ? nil : deg
                      } })
             if let keys = tf.keyframes, !keys.isEmpty {
@@ -1145,19 +1145,19 @@ struct InspectorView: View {
                            onChange: { pt in live { $0.highlights = pt } }, onLevel: { v in live { $0.highlightsLevel = v } }, onEnd: { model.commitLive() })
             }
             .padding(.vertical, 4)
-            ParamRow(icon: .symbol("sun.max"), label: "Exposure", value: grade.exposure, range: -2...2,
+            ParamRow(icon: .symbol("sun.max"), label: "Exposure", value: grade.exposure, range: ParamSpec.exposure.sliderRange,
                      format: { String(format: "%+.2f", $0) }, onEditing: done,
                      onChange: { v in live { $0.exposure = (v * 100).rounded() / 100 } })
-            ParamRow(icon: .symbol("circle.lefthalf.filled"), label: "Contrast", value: grade.contrast, range: -50...50,
+            ParamRow(icon: .symbol("circle.lefthalf.filled"), label: "Contrast", value: grade.contrast, range: ParamSpec.contrast.sliderRange,
                      format: { "\(Int($0.rounded()))" }, onEditing: done,
                      onChange: { v in live { $0.contrast = v.rounded() } })
-            ParamRow(icon: .symbol("drop"), label: "Saturate", value: grade.saturation, range: -100...100,
+            ParamRow(icon: .symbol("drop"), label: "Saturate", value: grade.saturation, range: ParamSpec.gradeSaturation.sliderRange,
                      format: { "\(Int($0.rounded()))" }, onEditing: done,
                      onChange: { v in live { $0.saturation = v.rounded() } })
-            ParamRow(icon: .symbol("thermometer.medium"), label: "Temp", value: grade.temperature, range: -50...50,
+            ParamRow(icon: .symbol("thermometer.medium"), label: "Temp", value: grade.temperature, range: ParamSpec.temperature.sliderRange,
                      format: { "\(Int($0.rounded()))" }, onEditing: done,
                      onChange: { v in live { $0.temperature = v.rounded() } })
-            ParamRow(icon: .symbol("eyedropper"), label: "Tint", value: grade.tint, range: -50...50,
+            ParamRow(icon: .symbol("eyedropper"), label: "Tint", value: grade.tint, range: ParamSpec.tint.sliderRange,
                      format: { "\(Int($0.rounded()))" }, onEditing: done,
                      onChange: { v in live { $0.tint = v.rounded() } })
             HStack(spacing: 8) {
@@ -1182,7 +1182,7 @@ struct InspectorView: View {
             }
             .frame(height: 28)
             if grade.look != nil {
-                ParamRow(icon: .symbol("circle.dotted"), label: "Intensity", value: grade.lookIntensity * 100, range: 0...100,
+                ParamRow(icon: .symbol("circle.dotted"), label: "Intensity", value: grade.lookIntensity * 100, range: ParamSpec.lookIntensity.sliderRange,
                          format: { "\(Int($0.rounded()))%" }, onEditing: done,
                          onChange: { v in live { $0.lookIntensity = v.rounded() / 100 } })
             }
@@ -1223,11 +1223,11 @@ struct InspectorView: View {
                 }
                 .frame(width: 150)
             }
-            ParamRow(icon: .symbol("textformat.size"), label: "Size", value: c.text.size, range: 12...600, logarithmic: true,
+            ParamRow(icon: .symbol("textformat.size"), label: "Size", value: c.text.size, range: ParamSpec.titleSize.sliderRange, logarithmic: true,
                      format: { "\(Int($0.rounded()))" },
                      onEditing: { if !$0 { model.commitLive() } },
                      onChange: { v in update { $0.size = v.rounded() } })
-            ParamRow(icon: .symbol("character"), label: "Spacing", value: c.text.letterSpacing ?? 0, range: -20...100,
+            ParamRow(icon: .symbol("character"), label: "Spacing", value: c.text.letterSpacing ?? 0, range: ParamSpec.letterSpacing.sliderRange,
                      format: { "\(Int($0.rounded()))%" },
                      onEditing: { if !$0 { model.commitLive() } },
                      onChange: { v in update { $0.letterSpacing = v.rounded() } })
@@ -1269,7 +1269,7 @@ struct InspectorView: View {
                 .frame(width: 150)
             }
             if a.entrance != .none {
-                ParamRow(icon: .symbol("timer"), label: "In Time", value: a.inDuration, range: 0.1...3,
+                ParamRow(icon: .symbol("timer"), label: "In Time", value: a.inDuration, range: ParamSpec.animationDuration.sliderRange,
                          format: { String(format: "%.1fs", $0) }, onEditing: done,
                          onChange: { v in live { $0.inDuration = (v * 10).rounded() / 10 } })
             }
@@ -1282,7 +1282,7 @@ struct InspectorView: View {
                 .frame(width: 150)
             }
             if a.exit != .none {
-                ParamRow(icon: .symbol("timer"), label: "Out Time", value: a.outDuration, range: 0.1...3,
+                ParamRow(icon: .symbol("timer"), label: "Out Time", value: a.outDuration, range: ParamSpec.animationDuration.sliderRange,
                          format: { String(format: "%.1fs", $0) }, onEditing: done,
                          onChange: { v in live { $0.outDuration = (v * 10).rounded() / 10 } })
             }
@@ -1314,7 +1314,7 @@ struct InspectorView: View {
                              }
                          })) {
             titleColorRow("Color", icon: "paintpalette", color: o.color, dim: !o.on) { col in set { $0.color = col } }
-            ParamRow(icon: .symbol("lineweight"), label: "Width", value: o.width, range: 1...40,
+            ParamRow(icon: .symbol("lineweight"), label: "Width", value: o.width, range: ParamSpec.outlineWidth.sliderRange,
                      format: { "\(Int($0.rounded()))" }, onEditing: done,
                      onChange: { v in set { $0.width = v.rounded() } })
                 .opacity(o.on ? 1 : 0.5)
@@ -1346,13 +1346,13 @@ struct InspectorView: View {
                          })) {
             Group {
                 titleColorRow("Color", icon: "paintpalette", color: sh.color, dim: !sh.on) { col in set { $0.color = col } }
-                ParamRow(icon: .symbol("circle.lefthalf.filled"), label: "Opacity", value: sh.opacity * 100, range: 0...100,
+                ParamRow(icon: .symbol("circle.lefthalf.filled"), label: "Opacity", value: sh.opacity * 100, range: ParamSpec.titleShadowOpacity.sliderRange,
                          format: { "\(Int($0.rounded()))%" }, onEditing: done,
                          onChange: { v in set { $0.opacity = v.rounded() / 100 } })
-                ParamRow(icon: .symbol("aqi.medium"), label: "Blur", value: sh.blur, range: 0...60,
+                ParamRow(icon: .symbol("aqi.medium"), label: "Blur", value: sh.blur, range: ParamSpec.titleShadowBlur.sliderRange,
                          format: { "\(Int($0.rounded()))" }, onEditing: done,
                          onChange: { v in set { $0.blur = v.rounded() } })
-                ParamRow(icon: .symbol("arrow.down"), label: "Distance", value: sh.distance, range: 0...60,
+                ParamRow(icon: .symbol("arrow.down"), label: "Distance", value: sh.distance, range: ParamSpec.titleShadowDistance.sliderRange,
                          format: { "\(Int($0.rounded()))" }, onEditing: done,
                          onChange: { v in set { $0.distance = v.rounded() } })
             }
@@ -3091,7 +3091,7 @@ private struct ZoomGraph: View {
     /// The graph's height in fixed steps: 300%, then 500%, then 1000%. A zoom at (or dragged to) a step's
     /// top moves the graph up to the next.
     private static func step(for scale: Double) -> Double {
-        [3.0, 5.0].first { scale < $0 * 0.97 } ?? ClipTransform.scaleRange.upperBound
+        [3.0, 5.0].first { scale < $0 * 0.97 } ?? ParamSpec.scale.range.upperBound
     }
 
     private var length: Double { max(clip.duration, 1e-6) }
@@ -3100,7 +3100,7 @@ private struct ZoomGraph: View {
         if let dragBounds { return dragBounds }
         let hi = max(scale, zoom.startScale)
         let lo = min(1.0, min(scale, zoom.startScale))
-        return (max(ClipTransform.scaleRange.lowerBound, lo < 0.99 ? lo * 0.85 : 1.0), max(Self.step(for: hi), keptTop))
+        return (max(ParamSpec.scale.range.lowerBound, lo < 0.99 ? lo * 0.85 : 1.0), max(Self.step(for: hi), keptTop))
     }
 
     private func y(_ v: Double, _ h: CGFloat) -> CGFloat {
@@ -3115,7 +3115,7 @@ private struct ZoomGraph: View {
         let v = exp(log(b.lo) + min(1, max(0, n)) * (log(b.top) - log(b.lo)))
         // Gentle snap toward 100%.
         if abs(v - 1.0) < 0.04 { return 1.0 }
-        return max(ClipTransform.scaleRange.lowerBound, (v * 100).rounded() / 100)
+        return max(ParamSpec.scale.range.lowerBound, (v * 100).rounded() / 100)
     }
 
     private func x(_ t: Double, _ w: CGFloat) -> CGFloat { min(max(5, CGFloat(t / length) * w), w - 5) }
@@ -3288,7 +3288,7 @@ private struct ZoomGraph: View {
     private func commitFrom(_ z: ZoomMove) {
         let cleaned = fromText.replacingOccurrences(of: "%", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard let pct = Double(cleaned), pct.isFinite else { return }
-        let next = (pct / 100).clamped(to: ClipTransform.scaleRange)
+        let next = (pct / 100).clamped(to: ParamSpec.scale.range)
         var d = z
         d.from = abs(next - 1) < 1e-4 ? nil : next
         if d != z { onSet(d) }

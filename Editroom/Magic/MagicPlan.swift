@@ -14,9 +14,9 @@ enum MagicGradeKey: CaseIterable {
 
     var range: ClosedRange<Double> {
         switch self {
-        case .exposure: return -2...2
-        case .contrast: return -50...50
-        case .saturation: return -100...100
+        case .exposure: return ParamSpec.exposure.range
+        case .contrast: return ParamSpec.contrast.range
+        case .saturation: return ParamSpec.gradeSaturation.range
         }
     }
 

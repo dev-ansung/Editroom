@@ -479,8 +479,6 @@ struct ClipTransform: Codable, Hashable {
     var keyframes: [TransformKey]?
 
     var isIdentity: Bool { self == ClipTransform() }
-    static let rotationRange = -360.0...360.0
-    static let scaleRange = 0.05...10.0
 }
 
 enum MediaKind: String, Codable { case video, audio, image }

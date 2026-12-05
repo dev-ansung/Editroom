@@ -59,7 +59,7 @@ extension MCPTools {
     struct SetTrack: MCPToolBody {
         static let definition = tool("set_track", "Set track", "A track's switches and level.",
              ["track": str("V1, V2… or A1, A2…"), "hidden": ["type": "boolean", "description": "Video tracks."], "muted": ["type": "boolean", "description": "Audio tracks."],
-              "solo": ["type": "boolean", "description": "Audio tracks."], "locked": ["type": "boolean"], "gain_db": num("Audio tracks, -60...12.")],
+              "solo": ["type": "boolean", "description": "Audio tracks."], "locked": ["type": "boolean"], "gain_db": ParamSpec.gainDB.schema("Audio tracks, in dB.")],
              required: ["track"])
         let call: Call
 
@@ -71,7 +71,7 @@ extension MCPTools {
             guard let i = Int(n.dropFirst()), i >= 1, i <= p.tracks(kind).count else { throw MCPToolError("There's no \(tn).") }
             let id = p.tracks(kind)[i - 1].id
             let hidden = args["hidden"] as? Bool, muted = args["muted"] as? Bool, solo = args["solo"] as? Bool, locked = args["locked"] as? Bool
-            let gain = double(args["gain_db"]).map { $0.clamped(to: -60...12) }
+            let gain = double(args["gain_db"]).map { ParamSpec.gainDB.clamp($0) }
             guard hidden != nil || muted != nil || solo != nil || locked != nil || gain != nil else {
                 throw MCPToolError("Give hidden, muted, solo, locked or gain_db.")
             }

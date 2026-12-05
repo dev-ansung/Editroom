@@ -18,11 +18,11 @@ extension MCPTools {
         static let definition = tool("set_grade", "Color", "The Color effect (look, exposure, contrast, saturation, temperature, wheels) for video and photo clips; titles and solids have their own color. Leave out what shouldn't change.",
              ["clip_ids": ["type": "array", "items": ["type": "string"]], "clip_id": str("One clip's id, instead of clip_ids."),
               "look": str("A look from list_looks, a .cube file path, or \"none\"."),
-              "look_intensity": num("0...1."), "exposure": num("Stops, -2...2."), "contrast": num("-50...50."), "saturation": num("-100...100."),
-              "temperature": num("-50...50, negative is cooler."), "tint": num("-50...50, positive is toward magenta."),
-              "shadows_level": num("Brightness of the darks, -100...100: lift (positive) or crush them, the rest barely moves."),
-              "midtones_level": num("Brightness of the middle tones, -100...100, like gamma."),
-              "highlights_level": num("Brightness of the brights, -100...100: pull them down (negative) or push them up."),
+              "look_intensity": ParamSpec.lookIntensity.schema("How strongly the look is applied."), "exposure": ParamSpec.exposure.schema("Stops."), "contrast": ParamSpec.contrast.schema("Contrast."), "saturation": ParamSpec.gradeSaturation.schema("Saturation."),
+              "temperature": ParamSpec.temperature.schema("Negative is cooler."), "tint": ParamSpec.tint.schema("Positive is toward magenta."),
+              "shadows_level": ParamSpec.toneLevel.schema("Brightness of the darks: lift (positive) or crush them, the rest barely moves."),
+              "midtones_level": ParamSpec.toneLevel.schema("Brightness of the middle tones, like gamma."),
+              "highlights_level": ParamSpec.toneLevel.schema("Brightness of the brights: pull them down (negative) or push them up."),
               "enabled": ["type": "boolean", "description": "false switches the grade off without losing it (not shown or exported); true switches it back on."]])
         let call: Call
 
@@ -65,12 +65,12 @@ extension MCPTools {
                     edits.append(.change(id, "Color") { proj in
                         guard let i = proj.index(of: id) else { return }
                         var g = proj.clips[i].grade ?? ColorGrade()
-                        if let intensity { g.lookIntensity = intensity.clamped(to: 0...1) }
-                        if let temp { g.temperature = temp.clamped(to: -50...50) }
-                        if let tint { g.tint = tint.clamped(to: -50...50) }
-                        if let lows { g.shadowsLevel = lows.clamped(to: -100...100) }
-                        if let mids { g.midtonesLevel = mids.clamped(to: -100...100) }
-                        if let highs { g.highlightsLevel = highs.clamped(to: -100...100) }
+                        if let intensity { g.lookIntensity = ParamSpec.lookIntensity.clamp(intensity) }
+                        if let temp { g.temperature = ParamSpec.temperature.clamp(temp) }
+                        if let tint { g.tint = ParamSpec.tint.clamp(tint) }
+                        if let lows { g.shadowsLevel = ParamSpec.toneLevel.clamp(lows) }
+                        if let mids { g.midtonesLevel = ParamSpec.toneLevel.clamp(mids) }
+                        if let highs { g.highlightsLevel = ParamSpec.toneLevel.clamp(highs) }
                         if let enabled { g.off = !enabled }
                         proj.clips[i].grade = g.isNeutral ? nil : g
                     })
@@ -83,13 +83,13 @@ extension MCPTools {
     }
 
     struct SetAudio: MCPToolBody {
-        static let definition = tool("set_audio", "Set level and fades", "A clip's sound level, and its fades: a sound clip's fade its sound, a video, photo, title or solid's fade its picture (in from black, out to black).", ["clip_id": str("A clip's id."), "gain_db": num("Sound level in dB, -60...12."), "fade_in": num("Seconds."), "fade_out": num("Seconds.")], required: ["clip_id"])
+        static let definition = tool("set_audio", "Set level and fades", "A clip's sound level, and its fades: a sound clip's fade its sound, a video, photo, title or solid's fade its picture (in from black, out to black).", ["clip_id": str("A clip's id."), "gain_db": ParamSpec.gainDB.schema("Sound level in dB."), "fade_in": num("Seconds."), "fade_out": num("Seconds.")], required: ["clip_id"])
         let call: Call
 
         func run() async throws -> [[String: Any]] {
             let c = try clipArg(args, p)
             var edits: [MagicEdit] = []
-            if let g = args["gain_db"] as? Double { edits.append(.gain(c.id, from: c.gainDB, to: g.clamped(to: -60...12))) }
+            if let g = args["gain_db"] as? Double { edits.append(.gain(c.id, from: c.gainDB, to: ParamSpec.gainDB.clamp(g))) }
             if let f = args["fade_in"] as? Double { edits.append(.fadeIn(c.id, to: max(0, min(f, c.duration)))) }
             if let f = args["fade_out"] as? Double { edits.append(.fadeOut(c.id, to: max(0, min(f, c.duration)))) }
             guard !edits.isEmpty else { throw MCPToolError("Give gain_db, fade_in or fade_out.") }
@@ -123,13 +123,13 @@ extension MCPTools {
         static let definition = tool("set_effects", "Hue/saturation, levels, mask, green screen, background fill, blur and voice isolation",
              "Effects on a video, photo or solid, and Voice Isolation on sound. voice_isolation (a sound clip, or a video's linked sound): as Final Cut's, keeps the voice and takes out everything else (noise, room, music); amount (0...100, default 100: all of it out); it's made in the background the first time. hue_saturation (video and photos): Photoshop's Hue/Saturation, for all colors (range master) or one range of them. levels (video and photos): black and white points, 0...255. mask: a rectangle on the clip's picture (before set_transform moves and scales it, so it goes with it), corners 100 for fully round (a circle when square), a shadow under it; a rounded mask with a shadow plus a smaller scale makes a picture-in-picture. green_screen: takes the green (or blue) screen out of the picture, showing what's on the tracks below. background_fill (video and photos): fills the frame around a picture of another shape (a portrait clip in a wide frame, a wide photo in a vertical one) with a blurred, darkened copy of it that covers the frame, instead of black. blur (video and photos): a Gaussian blur on the picture. Give an object to add or change one (leave out what shouldn't change); {\"remove\": true} takes it off.",
              ["clip_id": str("A video, photo or solid clip's id."),
-              "hue_saturation": ["type": "object", "description": "remove (true takes it off), on (boolean), range (master, reds, yellows, greens, cyans, blues or magentas; default master), hue (degrees, -180...180), saturation (-100...100), lightness (-100...100). Each range keeps its own values."],
-              "background_fill": ["type": "object", "description": "remove (true takes it off), on (boolean), blur (0...100, default 40), dim (0...100: how much darker the copy is, default 20)."],
-              "blur": ["type": "object", "description": "remove (true takes it off), on (boolean), amount (0...100, default 20; 100 is a fifteenth of the frame's height)."],
-              "levels": ["type": "object", "description": "remove (true takes it off), on (boolean), black (0...254: this and darker becomes black), white (1...255: this and brighter becomes white), midtones (on the same 0...255 scale, between black and white: halfway leaves the midtones, nearer black brightens them, nearer white darkens them; it keeps them in proportion if black or white move after). Give black and white first when changing them too."],
-              "mask": ["type": "object", "description": "remove (true takes it off), on (boolean), x and y (its centre, 0...1 from the top left of the frame), width and height (0...1 of the frame), corners (0...100, 100 fully round), feather (soft edge, points for a 1080-pixel-tall frame, 0...200), shadow (0...100, a soft shadow under it; 0 none)."],
-              "green_screen": ["type": "object", "description": "remove (true takes it off), on (boolean), screen (green or blue), threshold (0...100, how much goes; default 40), feather (0...100, how soft the edge; default 10)."],
-              "voice_isolation": ["type": "object", "description": "remove (true takes it off), on (boolean), amount (0...100: how much of everything but the voice is taken out; default 100)."]],
+              "hue_saturation": ["type": "object", "description": "remove (true takes it off), on (boolean), range (master, reds, yellows, greens, cyans, blues or magentas; default master), hue (degrees, \(ParamSpec.hue.rangeText)), saturation (\(ParamSpec.hueSaturation.rangeText)), lightness (\(ParamSpec.lightness.rangeText)). Each range keeps its own values."],
+              "background_fill": ["type": "object", "description": "remove (true takes it off), on (boolean), blur (\(ParamSpec.fillBlur.rangeText), default 40), dim (\(ParamSpec.fillDim.rangeText): how much darker the copy is, default 20)."],
+              "blur": ["type": "object", "description": "remove (true takes it off), on (boolean), amount (\(ParamSpec.blurAmount.rangeText), default 20; 100 is a fifteenth of the frame's height)."],
+              "levels": ["type": "object", "description": "remove (true takes it off), on (boolean), black (\(ParamSpec.levelsBlack.rangeText): this and darker becomes black), white (\(ParamSpec.levelsWhite.rangeText): this and brighter becomes white), midtones (on the same 0...255 scale, between black and white: halfway leaves the midtones, nearer black brightens them, nearer white darkens them; it keeps them in proportion if black or white move after). Give black and white first when changing them too."],
+              "mask": ["type": "object", "description": "remove (true takes it off), on (boolean), x and y (its centre, 0...1 from the top left of the frame), width and height (0...1 of the frame), corners (\(ParamSpec.maskCorners.rangeText), 100 fully round), feather (soft edge, points for a 1080-pixel-tall frame, \(ParamSpec.maskFeather.rangeText)), shadow (\(ParamSpec.maskShadow.rangeText), a soft shadow under it; 0 none)."],
+              "green_screen": ["type": "object", "description": "remove (true takes it off), on (boolean), screen (green or blue), threshold (\(ParamSpec.keyThreshold.rangeText), how much goes; default 40), feather (\(ParamSpec.keyFeather.rangeText), how soft the edge; default 10)."],
+              "voice_isolation": ["type": "object", "description": "remove (true takes it off), on (boolean), amount (\(ParamSpec.voiceIsolation.rangeText): how much of everything but the voice is taken out; default 100)."]],
              required: ["clip_id"])
         let call: Call
 
@@ -146,7 +146,7 @@ extension MCPTools {
                     if removes(args["voice_isolation"]) { e = nil } else if let o = args["voice_isolation"] as? [String: Any] {
                         var v = e ?? VoiceIsolation()
                         v.on = o["on"] as? Bool ?? true
-                        if let x = double(o["amount"]) { v.amount = x.clamped(to: 0...100) }
+                        if let x = double(o["amount"]) { v.amount = ParamSpec.voiceIsolation.clamp(x) }
                         e = v
                     }
                     let value = e
@@ -167,9 +167,9 @@ extension MCPTools {
                 if let v = double(o["y"]) { m.y = v.clamped(to: -1...2) }
                 if let v = double(o["width"]) { m.width = v.clamped(to: 0.02...2) }
                 if let v = double(o["height"]) { m.height = v.clamped(to: 0.02...2) }
-                if let v = double(o["feather"]) { m.feather = v.clamped(to: 0...200) }
-                if let v = double(o["corners"]) { m.corners = v.clamped(to: 0...100) }
-                if let v = double(o["shadow"]) { m.shadow = v.clamped(to: 0...100) }
+                if let v = double(o["feather"]) { m.feather = ParamSpec.maskFeather.clamp(v) }
+                if let v = double(o["corners"]) { m.corners = ParamSpec.maskCorners.clamp(v) }
+                if let v = double(o["shadow"]) { m.shadow = ParamSpec.maskShadow.clamp(v) }
                 mask = m
             }
             if removes(args["green_screen"]) { key = nil } else if let o = args["green_screen"] as? [String: Any] {
@@ -177,8 +177,8 @@ extension MCPTools {
                 var k = key ?? ChromaKey()
                 k.on = o["on"] as? Bool ?? true
                 if let s = o["screen"] as? String { k.blue = s == "blue" }
-                if let v = double(o["threshold"]) { k.threshold = v.clamped(to: 0...100) }
-                if let v = double(o["feather"]) { k.feather = v.clamped(to: 0...100) }
+                if let v = double(o["threshold"]) { k.threshold = ParamSpec.keyThreshold.clamp(v) }
+                if let v = double(o["feather"]) { k.feather = ParamSpec.keyFeather.clamp(v) }
                 key = k
             }
             var hueSat = c.hueSaturation, levels = c.levels
@@ -189,9 +189,9 @@ extension MCPTools {
                 v.on = o["on"] as? Bool ?? true
                 let range = (o["range"] as? String).flatMap { HueSaturation.Range(rawValue: $0.lowercased()) } ?? .master
                 var sh = v.shift(range)
-                if let x = double(o["hue"]) { sh.hue = x.clamped(to: -180...180) }
-                if let x = double(o["saturation"]) { sh.saturation = x.clamped(to: -100...100) }
-                if let x = double(o["lightness"]) { sh.lightness = x.clamped(to: -100...100) }
+                if let x = double(o["hue"]) { sh.hue = ParamSpec.hue.clamp(x) }
+                if let x = double(o["saturation"]) { sh.saturation = ParamSpec.hueSaturation.clamp(x) }
+                if let x = double(o["lightness"]) { sh.lightness = ParamSpec.lightness.clamp(x) }
                 v.shifts[range] = sh.isZero ? nil : sh
                 hueSat = v
             }
@@ -199,8 +199,8 @@ extension MCPTools {
                 guard footage else { throw MCPToolError("Levels is for video and photos.") }
                 var v = levels ?? LevelsAdjust()
                 v.on = o["on"] as? Bool ?? true
-                if let x = double(o["black"]) { v.black = x.clamped(to: 0...254) }
-                if let x = double(o["white"]) { v.white = x.clamped(to: 1...255) }
+                if let x = double(o["black"]) { v.black = ParamSpec.levelsBlack.clamp(x) }
+                if let x = double(o["white"]) { v.white = ParamSpec.levelsWhite.clamp(x) }
                 if let x = double(o["midtones"]) { v.midtones = v.midtones(at: x) }
                 if v.white <= v.black { v.white = min(255, v.black + 1) }
                 levels = v
@@ -210,15 +210,15 @@ extension MCPTools {
                 guard footage else { throw MCPToolError("Background fill is for video and photos.") }
                 var v = fill ?? BackgroundFill()
                 v.on = o["on"] as? Bool ?? true
-                if let x = double(o["blur"]) { v.blur = x.clamped(to: 0...100) }
-                if let x = double(o["dim"]) { v.dim = x.clamped(to: 0...100) }
+                if let x = double(o["blur"]) { v.blur = ParamSpec.fillBlur.clamp(x) }
+                if let x = double(o["dim"]) { v.dim = ParamSpec.fillDim.clamp(x) }
                 fill = v
             }
             if removes(args["blur"]) { blur = nil } else if let o = args["blur"] as? [String: Any] {
                 guard footage else { throw MCPToolError("Blur is for video and photos.") }
                 var v = blur ?? ClipBlur()
                 v.on = o["on"] as? Bool ?? true
-                if let x = double(o["amount"]) { v.amount = x.clamped(to: 0...100) }
+                if let x = double(o["amount"]) { v.amount = ParamSpec.blurAmount.clamp(x) }
                 blur = v
             }
             let (m, k, s, hs, lv, bf, bl) = (mask, key, shadow, hueSat, levels, fill, blur)
@@ -238,10 +238,10 @@ extension MCPTools {
 
     struct SetTransform: MCPToolBody {
         static let definition = tool("set_transform", "Position, scale, rotation and zoom", "Moves, scales and turns a video, photo or solid in the frame, for reframing (keeping a subject in a vertical crop, a picture-in-picture). With zoom, it animates over the clip between the full frame and this scale and framing: pushing in on a moment, or following the action in a screen recording. A title's place is set with set_title_style.",
-             ["clip_id": str("A clip's id."), "scale": num("1 fits the frame; 2 is twice as big (0.05...10). With zoom, how far in it goes (default 2)."),
-              "x": num("Offset of its centre across, as a fraction of the frame's width (0 is centred, 0.5 is the right edge)."),
-              "y": num("Offset down, as a fraction of the frame's height (0 is centred, positive is lower)."),
-              "rotation": num("Degrees clockwise about the picture's centre (-360...360; 0 is upright)."),
+             ["clip_id": str("A clip's id."), "scale": ParamSpec.scale.schema("1 fits the frame; 2 is twice as big. With zoom, how far in it goes (default 2)."),
+              "x": ParamSpec.offset.schema("Offset of its centre across, as a fraction of the frame's width (0 is centred, 0.5 is the right edge)."),
+              "y": ParamSpec.offset.schema("Offset down, as a fraction of the frame's height (0 is centred, positive is lower)."),
+              "rotation": ParamSpec.rotation.schema("Degrees clockwise about the picture's centre (0 is upright)."),
               "keyframes": ["type": "array", "description": "Scale, position and rotation at moments in the clip, eased between them (a tilt, a turn, a push that follows a subject). They replace zoom and X/Y moves; [] removes them. A field left out takes the clip's own value.",
                             "items": ["type": "object", "properties": [
                                 "time": num("Seconds into the clip."), "scale": num("As scale."), "x": num("As x."), "y": num("As y."),
@@ -274,11 +274,11 @@ extension MCPTools {
             let c = try clipArg(args, p)
             guard c.isTransformable else { throw MCPToolError(c.kind == .text ? "Titles are placed with set_title_style." : "Sound has no picture to move.") }
             var tf = args["reset"] as? Bool == true ? ClipTransform() : (c.transform ?? ClipTransform())
-            if let s = double(args["scale"]) { tf.scale = s.clamped(to: ClipTransform.scaleRange) }
-            if let x = double(args["x"]) { tf.x = x.clamped(to: -5...5) }
-            if let y = double(args["y"]) { tf.y = y.clamped(to: -5...5) }
+            if let s = double(args["scale"]) { tf.scale = s.clamped(to: ParamSpec.scale.range) }
+            if let x = double(args["x"]) { tf.x = ParamSpec.offset.clamp(x) }
+            if let y = double(args["y"]) { tf.y = ParamSpec.offset.clamp(y) }
             if let r = double(args["rotation"]) {
-                let deg = r.clamped(to: ClipTransform.rotationRange)
+                let deg = r.clamped(to: ParamSpec.rotation.range)
                 tf.rotation = abs(deg) < 1e-9 ? nil : deg
             }
             // Moves replace keyframes; keyframes replace moves.
@@ -308,7 +308,7 @@ extension MCPTools {
                     }
                     if let smooth = args["zoom_smooth"] as? Bool { move.smooth = smooth }
                     if let from = double(args["zoom_from"]) {
-                        let clamped = from.clamped(to: ClipTransform.scaleRange)
+                        let clamped = from.clamped(to: ParamSpec.scale.range)
                         move.from = abs(clamped - 1) < 1e-4 ? nil : clamped
                     }
                     move.fit(length: length)
@@ -319,20 +319,20 @@ extension MCPTools {
             } else {
                 if let smooth = args["zoom_smooth"] as? Bool { tf.zoom?.smooth = smooth }
                 if let from = double(args["zoom_from"]) {
-                    let clamped = from.clamped(to: ClipTransform.scaleRange)
+                    let clamped = from.clamped(to: ParamSpec.scale.range)
                     tf.zoom?.from = abs(clamped - 1) < 1e-4 ? nil : clamped
                 }
             }
             // A point to frame: the picture is moved so that point is centred (kept within its edges when it fills).
-            if let fx = double(args["focus_x"]) { tf.x = (-(fx.clamped(to: 0...1) - 0.5) * tf.scale).clamped(to: -5...5) }
-            if let fy = double(args["focus_y"]) { tf.y = (-(fy.clamped(to: 0...1) - 0.5) * tf.scale).clamped(to: -5...5) }
+            if let fx = double(args["focus_x"]) { tf.x = (-(fx.clamped(to: 0...1) - 0.5) * tf.scale).clamped(to: ParamSpec.offset.range) }
+            if let fy = double(args["focus_y"]) { tf.y = (-(fy.clamped(to: 0...1) - 0.5) * tf.scale).clamped(to: ParamSpec.offset.range) }
 
             // Animated X and Y position moves (pan / tilt / dolly).
             func parseAxisMove(prefix: String, focusKey: String, existing: AxisMove?) throws -> AxisMove? {
                 let explicitMode = args["\(prefix)_move"] as? String
                 let fromRaw = double(args["\(prefix)_from"])
-                let fromFocus = double(args[focusKey]).map { (-(($0.clamped(to: 0...1)) - 0.5) * tf.scale).clamped(to: -5...5) }
-                let fromVal = (fromFocus ?? fromRaw)?.clamped(to: -5...5)
+                let fromFocus = double(args[focusKey]).map { (-(($0.clamped(to: 0...1)) - 0.5) * tf.scale).clamped(to: ParamSpec.offset.range) }
+                let fromVal = (fromFocus ?? fromRaw)?.clamped(to: ParamSpec.offset.range)
                 let smoothArg = args["\(prefix)_smooth"] as? Bool
                 let secArg = double(args["\(prefix)_seconds"])
                 let startArg = double(args["\(prefix)_start"])
@@ -395,10 +395,10 @@ extension MCPTools {
                         throw MCPToolError("Keyframe time \(time) is outside the clip (0...\(round3(c.duration))).")
                     }
                     keys.append(TransformKey(time: time.clamped(to: 0...c.duration),
-                                             scale: (double(o["scale"]) ?? tf.scale).clamped(to: ClipTransform.scaleRange),
-                                             x: (double(o["x"]) ?? tf.x).clamped(to: -5...5),
-                                             y: (double(o["y"]) ?? tf.y).clamped(to: -5...5),
-                                             rotation: (double(o["rotation"]) ?? tf.rotation ?? 0).clamped(to: ClipTransform.rotationRange),
+                                             scale: (double(o["scale"]) ?? tf.scale).clamped(to: ParamSpec.scale.range),
+                                             x: (double(o["x"]) ?? tf.x).clamped(to: ParamSpec.offset.range),
+                                             y: (double(o["y"]) ?? tf.y).clamped(to: ParamSpec.offset.range),
+                                             rotation: (double(o["rotation"]) ?? tf.rotation ?? 0).clamped(to: ParamSpec.rotation.range),
                                              smooth: o["smooth"] as? Bool ?? true))
                 }
                 keys.sort { $0.time < $1.time }
@@ -414,23 +414,23 @@ extension MCPTools {
     struct SetTitleStyle: MCPToolBody {
         static let definition = tool("set_title_style", "Title style", "A title's words and look. Leave out what shouldn't change.",
              ["clip_id": str("A title clip's id."), "text": str("The words."), "font": str("A font family installed on this Mac, or \"System\"."),
-              "size": num("Points, for a 1080-pixel-tall frame (12...600; default 110)."), "bold": ["type": "boolean"],
-              "letter_spacing": num("Extra space between letters, as a percent of the size (-20...100; default 0). 10-30 suits wide, airy capitals."),
+              "size": ParamSpec.titleSize.schema("Points, for a 1080-pixel-tall frame (default 110)."), "bold": ["type": "boolean"],
+              "letter_spacing": ParamSpec.letterSpacing.schema("Extra space between letters, as a percent of the size (default 0). 10-30 suits wide, airy capitals."),
               "animation_in": ["type": "string", "enum": TitleAnimation.Entrance.allCases.map(\.rawValue),
                                "description": "How it comes on: rise (up into place), drop (down into place), pop (grows in with a little overshoot), typewriter (a letter at a time), words (a word at a time), none. Each fades in as it moves; it adds to any set_audio fade."],
               "animation_out": ["type": "string", "enum": TitleAnimation.Exit.allCases.map(\.rawValue),
                                 "description": "How it goes off: rise (up and away), drop (down and away), pop (shrinks), none. Each fades out as it moves."],
-              "animation_in_duration": num("Seconds the entrance takes (0.1...3; default 0.6). A typewriter of a long title wants longer."),
-              "animation_out_duration": num("Seconds the exit takes (0.1...3; default 0.4)."),
+              "animation_in_duration": ParamSpec.animationDuration.schema("Seconds the entrance takes (default 0.6). A typewriter of a long title wants longer."),
+              "animation_out_duration": ParamSpec.animationDuration.schema("Seconds the exit takes (default 0.4)."),
               "color": str("Hex, like #FFFFFF."), "x": num("Its centre across, 0 (left) to 1 (right)."), "y": num("Its centre down, 0 (top) to 1 (bottom)."),
               "outline": ["type": "boolean", "description": "An outline round the letters, on or off."],
               "outline_color": str("Hex, like #000000 (turns the outline on)."),
-              "outline_width": num("Points, for a 1080-pixel-tall frame (1...40; default 6; turns the outline on)."),
+              "outline_width": ParamSpec.outlineWidth.schema("Points, for a 1080-pixel-tall frame (default 6; turns the outline on)."),
               "shadow": ["type": "boolean", "description": "A soft drop shadow, on or off (helps light text over bright footage)."],
               "shadow_color": str("Hex (default #000000; turns the shadow on)."),
-              "shadow_opacity": num("0...1 (default 0.6; turns the shadow on)."),
-              "shadow_blur": num("Softness in points, for a 1080-pixel-tall frame (0...60; default 14; turns the shadow on)."),
-              "shadow_distance": num("How far down, in points for a 1080-pixel-tall frame (0...60; default 5; turns the shadow on).")],
+              "shadow_opacity": ParamSpec.titleShadowOpacity.schema("How dark (default 0.6; turns the shadow on)."),
+              "shadow_blur": ParamSpec.titleShadowBlur.schema("Softness in points, for a 1080-pixel-tall frame (default 14; turns the shadow on)."),
+              "shadow_distance": ParamSpec.titleShadowDistance.schema("How far down, in points for a 1080-pixel-tall frame (default 5; turns the shadow on).")],
              required: ["clip_id"])
         let call: Call
 
@@ -450,9 +450,9 @@ extension MCPTools {
             }
             let color = try colorArg(args["color"])
             let words = args["text"] as? String
-            let size = double(args["size"]).map { $0.clamped(to: 12...600) }
+            let size = double(args["size"]).map { ParamSpec.titleSize.clamp($0) }
             let bold = args["bold"] as? Bool
-            let spacing = double(args["letter_spacing"]).map { $0.clamped(to: -20...100) }
+            let spacing = double(args["letter_spacing"]).map { ParamSpec.letterSpacing.clamp($0) }
             var entrance: TitleAnimation.Entrance?, exit: TitleAnimation.Exit?
             if let v = args["animation_in"] as? String {
                 guard let e = TitleAnimation.Entrance(rawValue: v) else { throw MCPToolError("animation_in is one of \(TitleAnimation.Entrance.allCases.map(\.rawValue).joined(separator: ", ")).") }
@@ -462,16 +462,16 @@ extension MCPTools {
                 guard let e = TitleAnimation.Exit(rawValue: v) else { throw MCPToolError("animation_out is one of \(TitleAnimation.Exit.allCases.map(\.rawValue).joined(separator: ", ")).") }
                 exit = e
             }
-            let inDuration = double(args["animation_in_duration"]).map { $0.clamped(to: 0.1...3) }
-            let outDuration = double(args["animation_out_duration"]).map { $0.clamped(to: 0.1...3) }
+            let inDuration = double(args["animation_in_duration"]).map { ParamSpec.animationDuration.clamp($0) }
+            let outDuration = double(args["animation_out_duration"]).map { ParamSpec.animationDuration.clamp($0) }
             let animationSet = entrance != nil || exit != nil || inDuration != nil || outDuration != nil
             let x = double(args["x"]).map { $0.clamped(to: 0...1) }, y = double(args["y"]).map { $0.clamped(to: 0...1) }
             let outlineOn = args["outline"] as? Bool, outlineColor = try colorArg(args["outline_color"])
-            let outlineWidth = double(args["outline_width"]).map { $0.clamped(to: 1...40) }
+            let outlineWidth = double(args["outline_width"]).map { ParamSpec.outlineWidth.clamp($0) }
             let shadowOn = args["shadow"] as? Bool, shadowColor = try colorArg(args["shadow_color"])
-            let shadowOpacity = double(args["shadow_opacity"]).map { $0.clamped(to: 0...1) }
-            let shadowBlur = double(args["shadow_blur"]).map { $0.clamped(to: 0...60) }
-            let shadowDistance = double(args["shadow_distance"]).map { $0.clamped(to: 0...60) }
+            let shadowOpacity = double(args["shadow_opacity"]).map { ParamSpec.titleShadowOpacity.clamp($0) }
+            let shadowBlur = double(args["shadow_blur"]).map { ParamSpec.titleShadowBlur.clamp($0) }
+            let shadowDistance = double(args["shadow_distance"]).map { ParamSpec.titleShadowDistance.clamp($0) }
             let outlineSet = outlineOn != nil || outlineColor != nil || outlineWidth != nil
             let shadowSet = shadowOn != nil || shadowColor != nil || shadowOpacity != nil || shadowBlur != nil || shadowDistance != nil
             guard font != nil || color != nil || words != nil || size != nil || bold != nil || spacing != nil || x != nil || y != nil || outlineSet || shadowSet || animationSet else {

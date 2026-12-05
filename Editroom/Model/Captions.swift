@@ -22,7 +22,6 @@ struct CaptionStyle: Codable, Hashable {
     var outline = true
     var outlineColor = RGBA.black
 
-    static let sizeRange = 28.0...140.0
 
     init() {}
 

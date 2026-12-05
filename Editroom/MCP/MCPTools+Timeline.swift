@@ -248,13 +248,13 @@ extension MCPTools {
 
     struct SetSpeed: MCPToolBody {
         static let definition = tool("set_speed", "Set speed", "Speeds a clip (and its linked sound) up or slows it down, keeping the same part of the file: 4 plays four times as fast and a quarter as long (a timelapse), 0.5 is slow motion. Clips after it on the track move to stay butted up.",
-             ["clip_id": str("A clip's id."), "speed": num("0.05...100; 1 is normal.")], required: ["clip_id", "speed"])
+             ["clip_id": str("A clip's id."), "speed": ParamSpec.speed.schema("1 is normal.")], required: ["clip_id", "speed"])
         let call: Call
 
         func run() async throws -> [[String: Any]] {
             let c = try clipArg(args, p)
             guard c.playsSource else { throw MCPToolError("Only video and sound clips have a speed.") }
-            let speed = try numArg(args, "speed").clamped(to: 0.05...100)
+            let speed = ParamSpec.speed.clamp(try numArg(args, "speed"))
             let ids = p.unlocked(p.linked([c.id]))
             let label = speed >= 1 ? String(format: "Speed ×%g", speed) : String(format: "Slow ×%g", speed)
             try await perform([.change(c.id, label) { proj in proj.setSpeed(ids: ids, speed: speed) }], model, who, draft)
@@ -264,11 +264,11 @@ extension MCPTools {
 
     struct SetSpeedRamp: MCPToolBody {
         static let definition = tool("set_speed_ramp", "Set speed ramp", "A speed ramp on a clip (and its linked sound): it plays at `around` speed, eases into `speed` for the part of the file from `from` to `to`, then eases back. For a slow-motion moment (speed 0.25, around 1), fast-normal-fast B-roll (speed 1, around 4), or ramping into a cut (`to` left out, `speed` 4: it eases up toward the clip's end). Times are seconds in the file, like source_start. The clip's length changes; clips after it on the track move to stay butted up. remove: true takes a clip's ramp away.",
-             ["clip_id": str("A clip's id."), "speed": num("The speed from `from` to `to`, 0.05...100 (1 is normal)."),
+             ["clip_id": str("A clip's id."), "speed": ParamSpec.speed.schema("The speed from `from` to `to` (1 is normal)."),
               "from": num("Seconds in the file where it reaches `speed` (default: the clip's start, so no ease in)."),
               "to": num("Seconds in the file where it starts easing back (default: the clip's end, so no ease out)."),
               "ease": num("Seconds of the file each ease takes (default 0.4)."),
-              "around": num("The speed before and after (default 1)."),
+              "around": ParamSpec.speed.schema("The speed before and after (default 1)."),
               "remove": ["type": "boolean", "description": "Take the clip's ramp away (its speed stays)."]],
              required: ["clip_id"])
         let call: Call
@@ -282,10 +282,10 @@ extension MCPTools {
                 try await perform([.change(c.id, "No ramp") { proj in proj.retime(ids: ids) { $0.ramp = nil } }], model, who, draft)
                 return json(clipsJSON(Array(ids), now()))
             }
-            guard let speed = number("speed")?.clamped(to: 0.05...100) else { throw MCPToolError("speed is needed (or remove: true).") }
+            guard let speed = number("speed").map(ParamSpec.speed.clamp) else { throw MCPToolError("speed is needed (or remove: true).") }
             let s0 = c.sourceStart, L = max(1e-6, c.sourceLength), s1 = s0 + L
             let ease = max(0.04, number("ease") ?? 0.4)
-            let around = (number("around") ?? 1).clamped(to: 0.05...100)
+            let around = ParamSpec.speed.clamp(number("around") ?? 1)
             let from = number("from").map { min(max($0, s0), s1) }
             let to = number("to").map { min(max($0, from ?? s0), s1) }
             guard from != nil || to != nil else { throw MCPToolError("Give from and/or to (seconds in the file); for one speed throughout, use set_speed.") }
@@ -378,8 +378,8 @@ extension MCPTools {
         static let definition = tool("set_captions", "Set captions", "Captions from what's said: a caption track above the video shows the words of each captioned clip in short phrases, timed to the speech, and follows every trim and move of those clips. Give clip_ids to caption those clips' speech (a video's sound is its linked audio clip); with none, every clip of people talking is captioned (sound from video files and voiceover tracks, not music). Also sets the captions' style, and with edit fixes captions: a misheard word, a name spelled right, or a caption taken out. remove: true takes captions off clip_ids, or removes the caption track with none. Returns the captions.",
              ["clip_ids": ["type": "array", "items": ["type": "string"], "description": "Clips whose speech to caption (or un-caption with remove)."],
               "remove": ["type": "boolean", "description": "Take captions off instead."],
-              "size": num("Text size, 28...140 (default 64)."),
-              "position": num("Where they sit, 0.1 (top) to 0.95 (bottom) of the frame (default 0.78)."),
+              "size": ParamSpec.captionSize.schema("Text size (default 64)."),
+              "position": ParamSpec.captionPosition.schema("Where they sit, as a fraction of the frame from the top (default 0.78)."),
               "highlight": ["type": "boolean", "description": "Light up each word as it's said (default true)."],
               "hidden": ["type": "boolean", "description": "Hide or show the caption track (hidden captions aren't exported)."],
               "edit": ["type": "array", "description": "Captions to change, each found by a timeline time inside it (as set_captions or get_project return them): the words it should say, or \"\" to take it out. The caption keeps its time.",
@@ -424,8 +424,8 @@ extension MCPTools {
                 guard let b = near else { throw MCPToolError("No caption at \(String(format: "%.2f", at))s.") }
                 fixes.append((b, text))
             }
-            let size = number("size").map { $0.clamped(to: CaptionStyle.sizeRange) }
-            let position = number("position").map { $0.clamped(to: 0.1...0.95) }
+            let size = number("size").map { $0.clamped(to: ParamSpec.captionSize.range) }
+            let position = number("position").map { ParamSpec.captionPosition.clamp($0) }
             let highlight = args["highlight"] as? Bool, hidden = args["hidden"] as? Bool
             try await perform([.change(targets.first, "Captions") { proj in
                 proj.addCaptions(targets)
