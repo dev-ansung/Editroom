@@ -19,5 +19,6 @@ extension SelfTest {
         SelfTestCheck(name: "tool registry", run: { SelfTest.toolRegistryCheck() }),
         SelfTestCheck(name: "param spec", run: { await SelfTest.paramSpecCheck() }),
         SelfTestCheck(name: "layer coverage", run: { SelfTest.layerCoverageCheck() }),
+        SelfTestCheck(name: "capabilities", run: { await SelfTest.capabilitiesCheck() }),
     ]
 }

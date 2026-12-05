@@ -10,6 +10,11 @@ protocol MCPToolBody {
     func run() async throws -> [[String: Any]]
 }
 
+extension MCPTools {
+    /// Behaviours newer builds have that agents can't tell from the tool list, by name. Names are never reused or renamed.
+    static let capabilities = ["stacked_transitions", "transform_keyframes", "timing_keeps_keyframes", "argument_checking", "param_bounds"]
+}
+
 extension MCPToolBody {
     static var toolName: String { definition["name"] as? String ?? "" }
 
