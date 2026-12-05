@@ -875,6 +875,11 @@ enum MCPTools {
                 if ym.mode != .zoomIn { yd["out"] = [round3(ym.p3), round3(ym.p4)] }
                 t["y_move"] = yd
             }
+            if let r = tf.rotation { t["rotation"] = round3(r) }
+            if let keys = tf.keyframes {
+                t["keyframes"] = keys.map { ["time": round3($0.time), "scale": round3($0.scale), "x": round3($0.x), "y": round3($0.y),
+                                             "rotation": round3($0.rotation), "smooth": $0.smooth] as [String: Any] }
+            }
             d["transform"] = t
         }
         // Added effects (an "on": false one is kept but not drawn).
@@ -993,10 +998,16 @@ extension MCPTools {
                   "green_screen": ["type": "object", "description": "remove (true takes it off), on (boolean), screen (green or blue), threshold (0...100, how much goes; default 40), feather (0...100, how soft the edge; default 10)."],
                   "voice_isolation": ["type": "object", "description": "remove (true takes it off), on (boolean), amount (0...100: how much of everything but the voice is taken out; default 100)."]],
                  required: ["clip_id"]),
-            tool("set_transform", "Position, scale and zoom", "Moves and scales a video, photo or solid in the frame, for reframing (keeping a subject in a vertical crop, a picture-in-picture). With zoom, it animates over the clip between the full frame and this scale and framing: pushing in on a moment, or following the action in a screen recording. A title's place is set with set_title_style.",
+            tool("set_transform", "Position, scale, rotation and zoom", "Moves, scales and turns a video, photo or solid in the frame, for reframing (keeping a subject in a vertical crop, a picture-in-picture). With zoom, it animates over the clip between the full frame and this scale and framing: pushing in on a moment, or following the action in a screen recording. A title's place is set with set_title_style.",
                  ["clip_id": str("A clip's id."), "scale": num("1 fits the frame; 2 is twice as big (0.05...10). With zoom, how far in it goes (default 2)."),
                   "x": num("Offset of its centre across, as a fraction of the frame's width (0 is centred, 0.5 is the right edge)."),
                   "y": num("Offset down, as a fraction of the frame's height (0 is centred, positive is lower)."),
+                  "rotation": num("Degrees clockwise about the picture's centre (-360...360; 0 is upright)."),
+                  "keyframes": ["type": "array", "description": "Scale, position and rotation at moments in the clip, eased between them (a tilt, a turn, a push that follows a subject). They replace zoom and X/Y moves; [] removes them. A field left out takes the clip's own value.",
+                                "items": ["type": "object", "properties": [
+                                    "time": num("Seconds into the clip."), "scale": num("As scale."), "x": num("As x."), "y": num("As y."),
+                                    "rotation": num("As rotation."), "smooth": ["type": "boolean", "description": "Eased into this keyframe (default true), or at an even pace."]],
+                                          "required": ["time"]]],
                   "focus_x": num("Instead of x: the point to frame, across the picture (0 left edge, 0.5 centre, 1 right edge). Scaled up, the picture is placed so that point is centred, as near as its edges allow."),
                   "focus_y": num("Instead of y: the point to frame, down the picture (0 top, 0.5 centre, 1 bottom)."),
                   "zoom": ["type": "string", "enum": ["in", "in_out", "out", "off"], "description": "Animate: in (zoom_from/full frame to this framing), in_out (in, hold, back out at the end), out (from this framing back to zoom_from/full frame), or off (stay at this framing)."],
@@ -1357,6 +1368,14 @@ extension MCPTools {
             if let s = double(args["scale"]) { tf.scale = s.clamped(to: ClipTransform.scaleRange) }
             if let x = double(args["x"]) { tf.x = x.clamped(to: -5...5) }
             if let y = double(args["y"]) { tf.y = y.clamped(to: -5...5) }
+            if let r = double(args["rotation"]) {
+                let deg = r.clamped(to: ClipTransform.rotationRange)
+                tf.rotation = abs(deg) < 1e-9 ? nil : deg
+            }
+            // Moves replace keyframes; keyframes replace moves.
+            if args["zoom"] != nil || args["x_move"] != nil || args["y_move"] != nil || args["x_from"] != nil || args["y_from"] != nil {
+                tf.keyframes = nil
+            }
             // Zoom: from the full frame to this framing over the clip (as the Scale field's zoom button).
             if let z = args["zoom"] as? String {
                 switch z {
@@ -1458,6 +1477,25 @@ extension MCPTools {
             tf.xMove = try parseAxisMove(prefix: "x", focusKey: "from_focus_x", existing: tf.xMove)
             tf.yMove = try parseAxisMove(prefix: "y", focusKey: "from_focus_y", existing: tf.yMove)
             tf.clampOffsets()
+            if let raw = args["keyframes"] {
+                guard let list = raw as? [[String: Any]] else { throw MCPToolError("keyframes is a list of {time, scale, x, y, rotation, smooth}.") }
+                var keys: [TransformKey] = []
+                for o in list {
+                    guard let time = double(o["time"]) else { throw MCPToolError("Each keyframe needs a time.") }
+                    guard time >= -1e-6, time <= c.duration + 1e-6 else {
+                        throw MCPToolError("Keyframe time \(time) is outside the clip (0...\(round3(c.duration))).")
+                    }
+                    keys.append(TransformKey(time: time.clamped(to: 0...c.duration),
+                                             scale: (double(o["scale"]) ?? tf.scale).clamped(to: ClipTransform.scaleRange),
+                                             x: (double(o["x"]) ?? tf.x).clamped(to: -5...5),
+                                             y: (double(o["y"]) ?? tf.y).clamped(to: -5...5),
+                                             rotation: (double(o["rotation"]) ?? tf.rotation ?? 0).clamped(to: ClipTransform.rotationRange),
+                                             smooth: o["smooth"] as? Bool ?? true))
+                }
+                keys.sort { $0.time < $1.time }
+                tf.keyframes = keys.isEmpty ? nil : keys
+                if !keys.isEmpty { tf.zoom = nil; tf.xMove = nil; tf.yMove = nil }
+            }
             let set = tf
             try await perform([.change(c.id, "Transform") { q in if let i = q.index(of: c.id) { q.clips[i].transform = set.isIdentity ? nil : set } }], model, who, draft)
             return json(clipsJSON([c.id], now()))

@@ -123,7 +123,7 @@ struct RenderLayer {
         }
         if fill != nil { return true }
         if let tf = transform?.at(t - fadeStart) {
-            guard tf.scale >= 1 - 1e-4 else { return false }
+            guard tf.rotation == nil, tf.scale >= 1 - 1e-4 else { return false }
             let margin = (tf.scale - 1) / 2
             guard abs(tf.x) <= margin + 1e-4, abs(tf.y) <= margin + 1e-4 else { return false }
         }
@@ -428,10 +428,12 @@ class TimelineCompositor: NSObject, AVVideoCompositing {
             if let key = layer.greenScreen { image = ClipEffects.key(image, key) }
             if let mask = layer.mask { image = ClipEffects.mask(image, mask, canvas: size) }
             if let tf = layer.transform?.at(t - layer.fadeStart) {
-                // Scale about the frame's centre, then offset (Core Image's y runs up).
+                // Scale and turn about the frame's centre, then offset (Core Image's y runs up, so clockwise is a
+                // negative angle).
                 let cx = size.width / 2, cy = size.height / 2
                 let m = CGAffineTransform(translationX: -cx, y: -cy)
                     .concatenating(CGAffineTransform(scaleX: tf.scale, y: tf.scale))
+                    .concatenating(CGAffineTransform(rotationAngle: -(tf.rotation ?? 0) * .pi / 180))
                     .concatenating(CGAffineTransform(translationX: cx + tf.x * size.width, y: cy - tf.y * size.height))
                 image = image.transformed(by: m)
             }

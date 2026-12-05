@@ -270,6 +270,7 @@ struct Clip: Identifiable, Codable, Hashable {
         transform?.zoom?.shift(by: d, length: duration)
         transform?.xMove?.shift(by: d, length: duration)
         transform?.yMove?.shift(by: d, length: duration)
+        transform?.shiftKeyframes(by: d)
     }
 
     mutating func trimTail(to t: Double) {
@@ -481,8 +482,14 @@ struct ClipTransform: Codable, Hashable {
     var xMove: AxisMove?
     /// Moving down Y over the clip (the keyframe button on Y).
     var yMove: AxisMove?
+    /// Degrees clockwise about the picture's centre; nil is upright.
+    var rotation: Double?
+    /// Scale, position and rotation at moments in the clip, in time order. When there are any, they set the framing
+    /// over the whole clip and the fixed values and moves above are not used.
+    var keyframes: [TransformKey]?
 
     var isIdentity: Bool { self == ClipTransform() }
+    static let rotationRange = -360.0...360.0
     static let scaleRange = 0.05...10.0
 }
 
