@@ -114,21 +114,6 @@ struct RenderLayer {
         if let c = conceal, c.kind == .wipe, t > c.start { return eased(c.progress(t))...1 }
         return nil
     }
-
-    /// True when this layer is 100% opaque and covers every pixel of `canvas` at time `t`,
-    /// allowing the compositor to skip decoding and rendering all layers underneath it.
-    func occludesCanvas(at t: Double, opacity: Double) -> Bool {
-        guard fillsCanvas || fill != nil, opacity >= 0.999, mask == nil, greenScreen == nil, dropShadow == nil, wipe(at: t) == nil else {
-            return false
-        }
-        if fill != nil { return true }
-        if let tf = transform?.at(t - fadeStart) {
-            guard tf.rotation == nil, tf.scale >= 1 - 1e-4 else { return false }
-            let margin = (tf.scale - 1) / 2
-            guard abs(tf.x) <= margin + 1e-4, abs(tf.y) <= margin + 1e-4 else { return false }
-        }
-        return true
-    }
 }
 
 /// A title's entrance and exit at a moment: how far it's moved, how big it is, how much shows, and for a reveal,
