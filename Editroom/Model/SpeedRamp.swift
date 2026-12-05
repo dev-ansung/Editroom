@@ -178,9 +178,15 @@ extension Clip {
     /// Changes how it plays while keeping the same footage: its length follows.
     mutating func retime(snap: (Double) -> Double, minimum: Double, _ change: (inout Clip) -> Void) {
         guard playsSource else { change(&self); return }
+        let before = self
         let s0 = sourceStart, length = sourceLength
         change(&self)
         duration = max(snap(timelineSpan(from: s0, to: s0 + length)), minimum)
         clampFades()
+        // Zooms, moves and keyframes stay on the frames they were on: each moment is found in the footage at the
+        // old timing and placed where that footage now plays.
+        transform = transform?.retimed(length: duration) { u in
+            timelineSpan(from: s0, to: before.sourceTime(at: before.start + u))
+        }
     }
 }

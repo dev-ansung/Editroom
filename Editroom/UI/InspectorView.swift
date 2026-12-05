@@ -755,7 +755,7 @@ struct InspectorView: View {
         }
         let done: (Bool) -> Void = { if !$0 { model.commitLive() } }
         InspectorSection("Transform", menu: sectionMenu("Transform", source: clips.count == 1 ? clips[0] : nil, targets: clips,
-                                                         apply: { $0.transform = $1.transform }, resettable: true,
+                                                         apply: { $0.transform = $1.transform?.scaled(from: $1.duration, to: $0.duration) }, resettable: true,
                                                          reset: tf.isIdentity ? nil : {
             model.mutate { p in
                 for i in p.clips.indices where ids.contains(p.clips[i].id) { p.clips[i].transform = nil }

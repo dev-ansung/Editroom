@@ -685,6 +685,34 @@ enum SelfTest {
         return good
     }
 
+    /// A speed change moves a clip's keyframes and zoom with its footage, and a pasted framing fits its new clip.
+    private static func keyframeSpeedCheck() -> Bool {
+        var p = Project()
+        p.fps = 30
+        var c = Clip(trackID: p.videoTracks[0].id, kind: .video, assetID: UUID(), start: 0, duration: 4)
+        var tf = ClipTransform(scale: 0.5)
+        tf.keyframes = [TransformKey(time: 1, scale: 0.5, x: -0.3), TransformKey(time: 3, scale: 0.5, x: 0.3)]
+        tf.zoom = ZoomMove(mode: .zoomIn, p1: 0, p2: 2, p3: 4, p4: 4)
+        c.transform = tf
+        p.clips = [c]
+        let picture = c.sourceTime(at: 3)
+        p.setSpeed(ids: [c.id], speed: 2)
+        let fast = p.clips[0]
+        let keys = fast.transform?.keyframes?.map(\.time) ?? []
+        let doubled = abs(fast.duration - 2) < 1e-6 && keys.count == 2 && abs(keys[0] - 0.5) < 1e-6 && abs(keys[1] - 1.5) < 1e-6
+            && abs((fast.transform?.zoom?.p2 ?? 0) - 1) < 1e-6 && abs(fast.sourceTime(at: fast.start + keys[1]) - picture) < 1e-6
+        p.setSpeed(ids: [c.id], speed: 0.5)
+        let slow = p.clips[0].transform?.keyframes?.map(\.time) ?? []
+        let halved = slow.count == 2 && abs(slow[0] - 2) < 1e-6 && abs(slow[1] - 6) < 1e-6
+        let pasted = tf.scaled(from: 4, to: 2).keyframes?.map(\.time) ?? []
+        let fits = pasted == [0.5, 1.5]
+        let frozen = tf.at(2)
+        let holds = frozen?.keyframes == nil && frozen?.zoom == nil && abs((frozen?.x ?? 1) - 0) < 1e-6
+        let good = doubled && halved && fits && holds
+        log("KEYFRAME SPEED \(good ? "OK" : "FAIL") faster=\(doubled) slower=\(halved) paste=\(fits) freeze=\(holds) (keys at 2x \(keys), at 0.5x \(slow), pasted \(pasted))")
+        return good
+    }
+
     static func run(mediaDir: URL, outDir: URL) async {
         let fillBlurOK = fillBlurCheck()
         let alphaOK = await alphaCheck()
@@ -693,6 +721,7 @@ enum SelfTest {
         let animationOK = await titleAnimationCheck()
         let stackedOK = await stackedTransitionCheck()
         let keyframesOK = await transformKeyframeCheck()
+        let speedOK = keyframeSpeedCheck()
         await BaseVideo.load()
         log("base track: \(BaseVideo.track != nil)")
         let media = MediaStore()
@@ -766,7 +795,7 @@ enum SelfTest {
             try? data.write(to: outDir.appendingPathComponent("selftest.room"))
         }
 
-        var ok = fillBlurOK && alphaOK && spacingOK && projectsOK && animationOK && stackedOK && keyframesOK
+        var ok = fillBlurOK && alphaOK && spacingOK && projectsOK && animationOK && stackedOK && keyframesOK && speedOK
         var s = ExportSettings()
         ok = await export(project, media, s, to: outDir.appendingPathComponent("edit_h264.mp4")) && ok
         s.codec = .hevc

@@ -2467,7 +2467,8 @@ final class EditorModel: ObservableObject {
             var f = Clip(trackID: c.trackID, kind: .video, assetID: c.assetID, start: t, duration: hold, sourceStart: source)
             f.freeze = true
             f.grade = c.grade
-            f.transform = c.transform
+            // The hold keeps the framing of the frozen moment, without replaying the clip's moves.
+            f.transform = c.transform?.at(t - c.start)
             p.clips.append(f)
             p.resolveOverlaps(keeping: shifting.union([f.id]))
             made = f.id
@@ -2573,7 +2574,7 @@ final class EditorModel: ObservableObject {
                     c.fadeIn = min(s.fadeIn, c.duration); c.fadeOut = min(s.fadeOut, c.duration)
                     c.fadeInCurve = s.fadeInCurve; c.fadeOutCurve = s.fadeOutCurve
                     if c.isTransformable, s.isTransformable {
-                        c.transform = s.transform
+                        c.transform = s.transform?.scaled(from: s.duration, to: c.duration)
                         c.mask = s.mask
                     }
                     let footage = c.kind == .video || c.kind == .image
