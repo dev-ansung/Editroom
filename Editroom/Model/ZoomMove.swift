@@ -148,9 +148,50 @@ struct AxisMove: Codable, Hashable {
     }
 }
 
+/// The framing at one moment of a clip. The way there from the key before is eased at both ends when `smooth`, or at
+/// an even pace.
+struct TransformKey: Codable, Hashable {
+    /// Seconds from the clip's start.
+    var time: Double
+    var scale = 1.0
+    var x = 0.0
+    var y = 0.0
+    /// Degrees clockwise.
+    var rotation = 0.0
+    var smooth = true
+}
+
 extension ClipTransform {
-    /// The framing at `u` seconds into the clip, with any zoom or X/Y move applied; nil when that's the plain full frame.
+    /// The framing the keyframes give at `u` seconds into the clip: held before the first and after the last.
+    func keyed(at u: Double) -> ClipTransform? {
+        guard let keys = keyframes, let first = keys.first, let last = keys.last else { return nil }
+        func framing(_ k: TransformKey) -> ClipTransform {
+            ClipTransform(scale: k.scale, x: k.x, y: k.y, rotation: abs(k.rotation) < 1e-9 ? nil : k.rotation)
+        }
+        if u <= first.time { return framing(first) }
+        if u >= last.time { return framing(last) }
+        guard let i = keys.firstIndex(where: { $0.time > u }), i > 0 else { return framing(last) }
+        let a = keys[i - 1], b = keys[i]
+        let span = b.time - a.time
+        var k = span > 1e-9 ? (u - a.time) / span : 1
+        if b.smooth { k = k * k * (3 - 2 * k) }
+        // Scale is blended in log space, so a push from 1 to 4 looks as even as one from 1 to 2.
+        let scale = exp(log(a.scale) + (log(b.scale) - log(a.scale)) * k)
+        let rotation = a.rotation + (b.rotation - a.rotation) * k
+        return ClipTransform(scale: scale, x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k,
+                             rotation: abs(rotation) < 1e-9 ? nil : rotation)
+    }
+
+    /// After the clip's start moves later by `d` seconds, so the keyframes stay on their picture.
+    mutating func shiftKeyframes(by d: Double) {
+        guard let keys = keyframes else { return }
+        keyframes = keys.map { var k = $0; k.time -= d; return k }
+    }
+
+    /// The framing at `u` seconds into the clip, with any keyframes, zoom or X/Y move applied; nil when that's the
+    /// plain full frame.
     func at(_ u: Double) -> ClipTransform? {
+        if let keyed = keyed(at: u) { return keyed.isIdentity ? nil : keyed }
         if zoom == nil, xMove == nil, yMove == nil {
             var t = self
             (t.x, t.y) = zoomedOffset
@@ -184,6 +225,7 @@ extension ClipTransform {
         }
         t.x = rawX
         t.y = rawY
+        t.rotation = rotation
         if t.fills {
             let m = (t.scale - 1) / 2
             t.x = min(max(t.x, -m), m)

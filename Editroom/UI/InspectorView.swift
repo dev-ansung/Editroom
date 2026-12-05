@@ -919,6 +919,29 @@ struct InspectorView: View {
                 .id("\(c.id)-y")
                 .transition(.opacity)
             }
+            ParamRow(icon: .symbol("rotate.right"), label: "Rotation", value: tf.rotation ?? 0,
+                     range: -180...180, step: 1, format: { "\(Int($0.rounded()))°" },
+                     onEditing: done,
+                     onChange: { v in live { t in
+                         let deg = v.rounded().clamped(to: ClipTransform.rotationRange)
+                         t.rotation = abs(deg) < 1e-9 ? nil : deg
+                     } })
+            if let keys = tf.keyframes, !keys.isEmpty {
+                HStack {
+                    Text("\(keys.count) keyframes set the framing")
+                        .font(.system(size: 11.5)).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Remove") {
+                        model.mutate { p in
+                            for i in p.clips.indices where ids.contains(p.clips[i].id) {
+                                p.clips[i].transform?.keyframes = nil
+                                if p.clips[i].transform?.isIdentity == true { p.clips[i].transform = nil }
+                            }
+                        }
+                    }
+                    .buttonStyle(.borderless).font(.system(size: 11.5))
+                }
+            }
         }
     }
 
