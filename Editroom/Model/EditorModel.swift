@@ -2454,26 +2454,9 @@ final class EditorModel: ObservableObject {
     func freezeFrame(seconds hold: Double = 2) {
         let t = project.snapFrame(playhead)
         guard let c = freezeTarget else { return }
-        var source = c.sourceTime(at: t)
-        if c.playsBackwards, let length = project.asset(c.assetID)?.duration { source = max(0, length - source - 0.001) }
-        var made: UUID?
-        mutate { p in
-            let group = p.linked([c.id])
-            _ = p.split(ids: group, at: t)
-            let tracks = Set(p.clips.filter { group.contains($0.id) }.map(\.trackID))
-            var shifting = Set(p.clips.filter { tracks.contains($0.trackID) && $0.start >= t - 1e-6 }.map(\.id))
-            shifting = p.unlocked(p.linked(shifting))
-            for i in p.clips.indices where shifting.contains(p.clips[i].id) { p.clips[i].start += hold }
-            var f = Clip(trackID: c.trackID, kind: .video, assetID: c.assetID, start: t, duration: hold, sourceStart: source)
-            f.freeze = true
-            f.grade = c.grade
-            // The hold keeps the framing of the frozen moment, without replaying the clip's moves.
-            f.transform = c.transform?.at(t - c.start)
-            p.clips.append(f)
-            p.resolveOverlaps(keeping: shifting.union([f.id]))
-            made = f.id
-        }
-        if let made { selection = [made] }
+        let made = UUID()
+        mutate { p in p.insertFreeze(of: c, at: t, hold: hold, id: made) }
+        if project.clip(made) != nil { selection = [made] }
     }
 
     // MARK: Reverse
@@ -2503,16 +2486,7 @@ final class EditorModel: ObservableObject {
         for m in project.clips where group.contains(m.id) && m.kind == .audio && backwards {
             if let id = m.assetID { media.prepareReversedAudio(id) }
         }
-        mutate { p in
-            for i in p.clips.indices where group.contains(p.clips[i].id) && p.clips[i].playsSource && p.clips[i].reversedFrom == nil {
-                guard let length = p.asset(p.clips[i].assetID)?.duration else { continue }
-                let m = p.clips[i]
-                // The same stretch of the file, measured from the other end.
-                p.clips[i].sourceStart = max(0, length - (m.sourceStart + m.sourceLength))
-                p.clips[i].ramp = m.ramp?.mirrored(length: length)
-                p.clips[i].reversed = backwards ? true : nil
-            }
-        }
+        mutate { p in p.setReversed(group, backwards: backwards) }
     }
 
     // MARK: Gaps
@@ -2574,7 +2548,7 @@ final class EditorModel: ObservableObject {
                     c.fadeIn = min(s.fadeIn, c.duration); c.fadeOut = min(s.fadeOut, c.duration)
                     c.fadeInCurve = s.fadeInCurve; c.fadeOutCurve = s.fadeOutCurve
                     if c.isTransformable, s.isTransformable {
-                        c.transform = s.transform?.scaled(from: s.duration, to: c.duration)
+                        c.transform = s.transform?.retimed(.scaled(from: s.duration, to: c.duration))
                         c.mask = s.mask
                     }
                     let footage = c.kind == .video || c.kind == .image
