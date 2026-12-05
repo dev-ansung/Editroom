@@ -584,6 +584,39 @@ struct InspectorView: View {
                 .opacity(k.on ? 1 : 0.5)
             }
         }
+        if let c = clips.first(where: { $0.backgroundFill != nil }), let f = c.backgroundFill {
+            let have = clips.filter { $0.backgroundFill != nil }
+            let ids = Set(have.map(\.id))
+            InspectorSection("Background Fill", menu: sectionMenu("Background Fill", source: have.count == 1 ? c : nil, targets: have, apply: { $0.backgroundFill = $1.backgroundFill },
+                                                                   resettable: true,
+                                                                   reset: f == BackgroundFill(on: f.on) ? nil : { effect(ids) { $0.backgroundFill = BackgroundFill(on: f.on) } },
+                                                                   remove: { effect(ids) { $0.backgroundFill = nil } }),
+                             accessory: AnyView(CaptionEye(on: f.on) { effect(ids) { $0.backgroundFill?.on.toggle() } })) {
+                Group {
+                    ParamRow(icon: .symbol("aqi.medium"), label: "Blur", value: f.blur, range: 0...100,
+                             format: { "\(Int($0.rounded()))" }, onEditing: done,
+                             onChange: { v in liveEffect(ids) { $0.backgroundFill?.blur = v.rounded() } })
+                    ParamRow(icon: .symbol("circle.lefthalf.filled"), label: "Dim", value: f.dim, range: 0...100,
+                             format: { "\(Int($0.rounded()))" }, onEditing: done,
+                             onChange: { v in liveEffect(ids) { $0.backgroundFill?.dim = v.rounded() } })
+                }
+                .opacity(f.on ? 1 : 0.5)
+            }
+        }
+        if let c = clips.first(where: { $0.blur != nil }), let b = c.blur {
+            let have = clips.filter { $0.blur != nil }
+            let ids = Set(have.map(\.id))
+            InspectorSection("Blur", menu: sectionMenu("Blur", source: have.count == 1 ? c : nil, targets: have, apply: { $0.blur = $1.blur },
+                                                        resettable: true,
+                                                        reset: b == ClipBlur(on: b.on) ? nil : { effect(ids) { $0.blur = ClipBlur(on: b.on) } },
+                                                        remove: { effect(ids) { $0.blur = nil } }),
+                             accessory: AnyView(CaptionEye(on: b.on) { effect(ids) { $0.blur?.on.toggle() } })) {
+                ParamRow(icon: .symbol("aqi.medium"), label: "Amount", value: b.amount, range: 0...100,
+                         format: { "\(Int($0.rounded()))" }, onEditing: done,
+                         onChange: { v in liveEffect(ids) { $0.blur?.amount = v.rounded() } })
+                    .opacity(b.on ? 1 : 0.5)
+            }
+        }
         if let c = clips.first(where: { $0.dropShadow != nil }), let sh = c.dropShadow {
             let have = clips.filter { $0.dropShadow != nil }
             let ids = Set(have.map(\.id))
@@ -662,6 +695,8 @@ struct InspectorView: View {
             levels: shown("Levels", add(footage, lacking: { $0.levels == nil }) { $0.levels = LevelsAdjust() }),
             mask: shown("Mask", add(targets, lacking: { $0.mask == nil }) { $0.mask = ClipMask() }),
             greenScreen: shown("Green Screen", add(footage, lacking: { $0.greenScreen == nil }) { $0.greenScreen = ChromaKey() }),
+            backgroundFill: shown("Background Fill", add(footage, lacking: { $0.backgroundFill == nil }) { $0.backgroundFill = BackgroundFill() }),
+            blur: shown("Blur", add(footage, lacking: { $0.blur == nil }) { $0.blur = ClipBlur() }),
             voiceIsolation: shown("Voice Isolation", add(voices, lacking: { $0.voiceIsolation == nil }) { $0.voiceIsolation = VoiceIsolation() }),
             pastes: [paste("Paste Grade", copiedGrade, footage, lacking: { $0.grade == nil && $0.hueSaturation == nil && $0.levels == nil }) { c, v in
                          c.grade = v.color; c.hueSaturation = v.hueSaturation; c.levels = v.levels },
@@ -671,6 +706,9 @@ struct InspectorView: View {
                      paste("Paste Mask", model.sectionCopies["Mask"]?.mask, targets, lacking: { $0.mask == nil }) { c, v in c.mask = v },
                      paste("Paste Green Screen", model.sectionCopies["Green Screen"]?.greenScreen, footage,
                            lacking: { $0.greenScreen == nil }) { c, v in c.greenScreen = v },
+                     paste("Paste Background Fill", model.sectionCopies["Background Fill"]?.backgroundFill, footage,
+                           lacking: { $0.backgroundFill == nil }) { c, v in c.backgroundFill = v },
+                     paste("Paste Blur", model.sectionCopies["Blur"]?.blur, footage, lacking: { $0.blur == nil }) { c, v in c.blur = v },
                      paste("Paste Voice Isolation", model.sectionCopies["Voice Isolation"]?.voiceIsolation, voices,
                            lacking: { $0.voiceIsolation == nil }) { c, v in c.voiceIsolation = v }].compactMap { $0 })
     }
@@ -2025,6 +2063,8 @@ private struct AddEffectButton: View {
     var levels: (() -> Void)? = nil
     let mask: (() -> Void)?
     let greenScreen: (() -> Void)?
+    var backgroundFill: (() -> Void)? = nil
+    var blur: (() -> Void)? = nil
     /// For sound: grading, masking and sound each in a group of their own.
     var voiceIsolation: (() -> Void)? = nil
     /// Effects copied from another clip, to paste onto this one.
@@ -2032,17 +2072,20 @@ private struct AddEffectButton: View {
     @State private var hovering = false
 
     var body: some View {
-        if grade != nil || hueSaturation != nil || levels != nil || mask != nil || greenScreen != nil || voiceIsolation != nil || !pastes.isEmpty {
+        let picture = mask != nil || greenScreen != nil || backgroundFill != nil || blur != nil
+        if grade != nil || hueSaturation != nil || levels != nil || picture || voiceIsolation != nil || !pastes.isEmpty {
             Menu {
                 if let grade { Button("Color", action: grade) }
                 if let hueSaturation { Button("Hue/Saturation", action: hueSaturation) }
                 if let levels { Button("Levels", action: levels) }
                 // Colour above, the rest below.
-                if (grade != nil || hueSaturation != nil || levels != nil) && (mask != nil || greenScreen != nil) { Divider() }
+                if (grade != nil || hueSaturation != nil || levels != nil) && picture { Divider() }
                 if let mask { Button("Mask", action: mask) }
                 if let greenScreen { Button("Green Screen", action: greenScreen) }
+                if let backgroundFill { Button("Background Fill", action: backgroundFill) }
+                if let blur { Button("Blur", action: blur) }
                 if let voiceIsolation {
-                    if grade != nil || hueSaturation != nil || levels != nil || mask != nil || greenScreen != nil { Divider() }
+                    if grade != nil || hueSaturation != nil || levels != nil || picture { Divider() }
                     Button("Voice Isolation", action: voiceIsolation)
                 }
                 if !pastes.isEmpty {
