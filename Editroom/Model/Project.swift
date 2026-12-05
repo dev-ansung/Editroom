@@ -61,9 +61,13 @@ struct TextStyle: Codable, Hashable {
     var outline: TextOutline?
     /// A soft shadow under the letters; nil until one is set.
     var shadow: TextShadow?
+    /// Extra space between letters, as a percent of the size (negative brings them closer); nil until one is set.
+    var letterSpacing: Double?
 
     var showsOutline: Bool { outline?.on == true && (outline?.width ?? 0) > 0 }
     var showsShadow: Bool { shadow?.on == true }
+    /// The space added after each letter, in points at `size` points.
+    func kern(atSize pt: CGFloat) -> CGFloat { CGFloat(letterSpacing ?? 0) / 100 * pt }
 }
 
 /// A title's outline. `width` is in points of a 1080-pixel-tall frame, like the text's size.

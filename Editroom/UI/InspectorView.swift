@@ -1186,6 +1186,7 @@ struct InspectorView: View {
         }
         InspectorSection("Text", menu: sectionMenu("Text", source: c, targets: [c], apply: { t, s in
             t.text.fontName = s.text.fontName; t.text.bold = s.text.bold; t.text.size = s.text.size; t.text.color = s.text.color
+            t.text.letterSpacing = s.text.letterSpacing
         })) {
             TitleTextBox(text: Binding(get: { c.text.string }, set: { s in update { $0.string = s } }))
             // Rows like the rest of the Inspector: icon, name, then the control on the right.
@@ -1203,6 +1204,10 @@ struct InspectorView: View {
                      format: { "\(Int($0.rounded()))" },
                      onEditing: { if !$0 { model.commitLive() } },
                      onChange: { v in update { $0.size = v.rounded() } })
+            ParamRow(icon: .symbol("character"), label: "Spacing", value: c.text.letterSpacing ?? 0, range: -20...100,
+                     format: { "\(Int($0.rounded()))%" },
+                     onEditing: { if !$0 { model.commitLive() } },
+                     onChange: { v in update { $0.letterSpacing = v.rounded() } })
             titleColorRow("Color", icon: "paintpalette", color: c.text.color, dim: false) { color in update { $0.color = color } }
         }
         textOutlineSection(c, update: update)
