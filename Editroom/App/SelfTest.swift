@@ -328,6 +328,7 @@ enum SelfTest {
         for check in checks {
             if !(await check.run()) { failed.append(check.name) }
         }
+        log("CHECKS \(failed.isEmpty ? "OK" : "FAIL") \(checks.count - failed.count)/\(checks.count)\(failed.isEmpty ? "" : " failed: " + failed.joined(separator: ", "))")
         await BaseVideo.load()
         log("base track: \(BaseVideo.track != nil)")
         let media = MediaStore()
