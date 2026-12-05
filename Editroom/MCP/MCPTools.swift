@@ -795,6 +795,7 @@ enum MCPTools {
         if c.kind == .text {
             d["text"] = c.text.string
             d["style"] = ["font": c.text.fontName.isEmpty ? "System" : c.text.fontName, "size": round3(c.text.size), "bold": c.text.bold,
+                          "letter_spacing": round3(c.text.letterSpacing ?? 0),
                           "color": hex(c.text.color), "x": round3(c.text.x), "y": round3(c.text.y)]
         }
         if c.kind == .solid { d["color"] = hex(c.color) }
@@ -966,6 +967,7 @@ extension MCPTools {
             tool("set_title_style", "Title style", "A title's words and look. Leave out what shouldn't change.",
                  ["clip_id": str("A title clip's id."), "text": str("The words."), "font": str("A font family installed on this Mac, or \"System\"."),
                   "size": num("Points, for a 1080-pixel-tall frame (12...600; default 110)."), "bold": ["type": "boolean"],
+                  "letter_spacing": num("Extra space between letters, as a percent of the size (-20...100; default 0). 10-30 suits wide, airy capitals."),
                   "color": str("Hex, like #FFFFFF."), "x": num("Its centre across, 0 (left) to 1 (right)."), "y": num("Its centre down, 0 (top) to 1 (bottom)."),
                   "outline": ["type": "boolean", "description": "An outline round the letters, on or off."],
                   "outline_color": str("Hex, like #000000 (turns the outline on)."),
@@ -1418,6 +1420,7 @@ extension MCPTools {
             let words = args["text"] as? String
             let size = double(args["size"]).map { $0.clamped(to: 12...600) }
             let bold = args["bold"] as? Bool
+            let spacing = double(args["letter_spacing"]).map { $0.clamped(to: -20...100) }
             let x = double(args["x"]).map { $0.clamped(to: 0...1) }, y = double(args["y"]).map { $0.clamped(to: 0...1) }
             let outlineOn = args["outline"] as? Bool, outlineColor = try colorArg(args["outline_color"])
             let outlineWidth = double(args["outline_width"]).map { $0.clamped(to: 1...40) }
@@ -1427,8 +1430,8 @@ extension MCPTools {
             let shadowDistance = double(args["shadow_distance"]).map { $0.clamped(to: 0...60) }
             let outlineSet = outlineOn != nil || outlineColor != nil || outlineWidth != nil
             let shadowSet = shadowOn != nil || shadowColor != nil || shadowOpacity != nil || shadowBlur != nil || shadowDistance != nil
-            guard font != nil || color != nil || words != nil || size != nil || bold != nil || x != nil || y != nil || outlineSet || shadowSet else {
-                throw MCPToolError("Give at least one of text, font, size, bold, color, x, y, outline…, shadow….")
+            guard font != nil || color != nil || words != nil || size != nil || bold != nil || spacing != nil || x != nil || y != nil || outlineSet || shadowSet else {
+                throw MCPToolError("Give at least one of text, font, size, bold, letter_spacing, color, x, y, outline…, shadow….")
             }
             var edits: [MagicEdit] = []
             if let words { edits.append(.type(c.id, words)) }
@@ -1438,6 +1441,7 @@ extension MCPTools {
                 if let color { q.clips[i].text.color = color }
                 if let size { q.clips[i].text.size = size }
                 if let bold { q.clips[i].text.bold = bold }
+                if let spacing { q.clips[i].text.letterSpacing = spacing }
                 if let x { q.clips[i].text.x = x }
                 if let y { q.clips[i].text.y = y }
                 if outlineSet {

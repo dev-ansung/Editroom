@@ -617,11 +617,20 @@ enum TextRenderer {
         let para = NSMutableParagraphStyle()
         para.alignment = .center
         let c = style.color
-        let attr = NSAttributedString(string: style.string, attributes: [
+        let attr = NSMutableAttributedString(string: style.string, attributes: [
             .font: font(style, size: pt),
             .foregroundColor: NSColor(srgbRed: c.r, green: c.g, blue: c.b, alpha: c.a),
             .paragraphStyle: para,
         ])
+        let kern = style.kern(atSize: pt)
+        if kern != 0 {
+            // After every letter but a line's last, so a centred line stays centred.
+            let text = style.string as NSString
+            attr.addAttribute(.kern, value: kern, range: NSRange(location: 0, length: text.length))
+            for i in 0..<text.length where i == text.length - 1 || text.character(at: i + 1) == 10 {
+                attr.removeAttribute(.kern, range: NSRange(location: i, length: 1))
+            }
+        }
         let opts: NSString.DrawingOptions = [.usesLineFragmentOrigin, .usesFontLeading]
         let bounds = attr.boundingRect(with: CGSize(width: renderSize.width * 0.94, height: .greatestFiniteMagnitude), options: opts)
         // Sizes given for a 1080-pixel-tall frame, at this one's size.
