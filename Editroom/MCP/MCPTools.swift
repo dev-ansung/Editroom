@@ -1588,24 +1588,8 @@ extension MCPTools {
             let t = p.snapFrame(double(args["at"]) ?? (c.start + c.duration / 2))
             guard t > c.start, t < c.end else { throw MCPToolError("at has to be inside the clip (\(round3(c.start))…\(round3(c.end))).") }
             let hold = max(1 / p.fps, double(args["seconds"]) ?? 2)
-            var source = c.sourceTime(at: t)
-            if c.playsBackwards, let length = p.asset(c.assetID)?.duration { source = max(0, length - source - 0.001) }
             let made = UUID()
-            try await perform([.change(c.id, "Freeze") { q in
-                let group = q.linked([c.id])
-                _ = q.split(ids: group, at: t)
-                let tracks = Set(q.clips.filter { group.contains($0.id) }.map(\.trackID))
-                var shifting = Set(q.clips.filter { tracks.contains($0.trackID) && $0.start >= t - 1e-6 }.map(\.id))
-                shifting = q.unlocked(q.linked(shifting))
-                for i in q.clips.indices where shifting.contains(q.clips[i].id) { q.clips[i].start += hold }
-                var f = Clip(trackID: c.trackID, kind: .video, assetID: c.assetID, start: t, duration: hold, sourceStart: source)
-                f.id = made
-                f.freeze = true
-                f.grade = c.grade
-                f.transform = c.transform?.at(t - c.start)
-                q.clips.append(f)
-                q.resolveOverlaps(keeping: shifting.union([f.id]))
-            }], model, who, draft)
+            try await perform([.change(c.id, "Freeze") { q in q.insertFreeze(of: c, at: t, hold: hold, id: made) }], model, who, draft)
             return json(clipsJSON([made], now()))
 
         case "reverse_clip":
@@ -1616,15 +1600,7 @@ extension MCPTools {
             for m in p.clips where group.contains(m.id) && m.kind == .audio && backwards {
                 if let id = m.assetID { model.media.prepareReversedAudio(id) }
             }
-            try await perform([.change(c.id, backwards ? "Reverse" : "Forwards") { q in
-                for i in q.clips.indices where group.contains(q.clips[i].id) && q.clips[i].playsSource && q.clips[i].reversedFrom == nil {
-                    guard let length = q.asset(q.clips[i].assetID)?.duration else { continue }
-                    let m = q.clips[i]
-                    q.clips[i].sourceStart = max(0, length - (m.sourceStart + m.sourceLength))
-                    q.clips[i].ramp = m.ramp?.mirrored(length: length)
-                    q.clips[i].reversed = backwards ? true : nil
-                }
-            }], model, who, draft)
+            try await perform([.change(c.id, backwards ? "Reverse" : "Forwards") { q in q.setReversed(group, backwards: backwards) }], model, who, draft)
             return json(clipsJSON(Array(group), now()))
 
         case "detach_audio":

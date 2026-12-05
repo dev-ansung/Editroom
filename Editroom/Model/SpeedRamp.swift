@@ -181,12 +181,10 @@ extension Clip {
         let before = self
         let s0 = sourceStart, length = sourceLength
         change(&self)
-        duration = max(snap(timelineSpan(from: s0, to: s0 + length)), minimum)
-        clampFades()
-        // Zooms, moves and keyframes stay on the frames they were on: each moment is found in the footage at the
-        // old timing and placed where that footage now plays.
-        transform = transform?.retimed(length: duration) { u in
-            timelineSpan(from: s0, to: before.sourceTime(at: before.start + u))
-        }
+        let after = self
+        // Each moment is found in the footage at the old timing and placed where that footage now plays.
+        apply(ClipTiming(length: max(snap(timelineSpan(from: s0, to: s0 + length)), minimum)) { u in
+            after.timelineSpan(from: s0, to: before.sourceTime(at: before.start + u))
+        })
     }
 }

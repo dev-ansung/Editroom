@@ -755,7 +755,7 @@ struct InspectorView: View {
         }
         let done: (Bool) -> Void = { if !$0 { model.commitLive() } }
         InspectorSection("Transform", menu: sectionMenu("Transform", source: clips.count == 1 ? clips[0] : nil, targets: clips,
-                                                         apply: { $0.transform = $1.transform?.scaled(from: $1.duration, to: $0.duration) }, resettable: true,
+                                                         apply: { $0.transform = $1.transform?.retimed(.scaled(from: $1.duration, to: $0.duration)) }, resettable: true,
                                                          reset: tf.isIdentity ? nil : {
             model.mutate { p in
                 for i in p.clips.indices where ids.contains(p.clips[i].id) { p.clips[i].transform = nil }
@@ -785,7 +785,7 @@ struct InspectorView: View {
                 let apply: (ZoomMove, Double?, inout Project) -> Void = { z, scale, p in
                     for i in p.clips.indices where zoomIDs.contains(p.clips[i].id) {
                         var t = p.clips[i].transform ?? ClipTransform()
-                        t.zoom = z.scaled(from: c.duration, to: p.clips[i].duration)
+                        t.zoom = z.retimed(.scaled(from: c.duration, to: p.clips[i].duration))
                         if let scale { t.scale = scale; t.clampOffsets() }
                         p.clips[i].transform = t
                     }
@@ -838,7 +838,7 @@ struct InspectorView: View {
                 let applyX: (AxisMove, Double?, inout Project) -> Void = { m, target, p in
                     for i in p.clips.indices where xIDs.contains(p.clips[i].id) {
                         var t = p.clips[i].transform ?? ClipTransform()
-                        var scaled = m.scaled(from: c.duration, to: p.clips[i].duration)
+                        var scaled = m.retimed(.scaled(from: c.duration, to: p.clips[i].duration))
                         scaled.from = t.clampedAxis(scaled.from)
                         t.xMove = scaled
                         if let target { t.x = t.clampedAxis(target) }
@@ -889,7 +889,7 @@ struct InspectorView: View {
                 let applyY: (AxisMove, Double?, inout Project) -> Void = { m, target, p in
                     for i in p.clips.indices where yIDs.contains(p.clips[i].id) {
                         var t = p.clips[i].transform ?? ClipTransform()
-                        var scaled = m.scaled(from: c.duration, to: p.clips[i].duration)
+                        var scaled = m.retimed(.scaled(from: c.duration, to: p.clips[i].duration))
                         scaled.from = t.clampedAxis(scaled.from)
                         t.yMove = scaled
                         if let target { t.y = t.clampedAxis(target) }

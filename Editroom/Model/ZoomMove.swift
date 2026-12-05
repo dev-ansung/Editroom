@@ -71,23 +71,6 @@ struct ZoomMove: Codable, Hashable {
         p1 = c(p1); p2 = max(p1, c(p2)); p3 = max(p2, c(p3)); p4 = max(p3, c(p4))
     }
 
-    /// After the clip's start moves later by `d` seconds (its head trimmed), so the zoom stays on its picture.
-    mutating func shift(by d: Double, length: Double) {
-        p1 -= d; p2 -= d; p3 -= d; p4 -= d
-        fit(length: length)
-    }
-}
-
-extension ZoomMove {
-    /// The same move on a clip of another length: its points at the same fractions of the clip.
-    func scaled(from length: Double, to other: Double) -> ZoomMove {
-        guard length > 0, abs(length - other) > 1e-9 else { return self }
-        let k = other / length
-        var m = self
-        m.p1 *= k; m.p2 *= k; m.p3 *= k; m.p4 *= k
-        m.fit(length: other)
-        return m
-    }
 }
 
 /// An animated move on X or Y over a clip, sharing the same curve shape as `ZoomMove`:
@@ -132,20 +115,6 @@ struct AxisMove: Codable, Hashable {
         p1 = c(p1); p2 = max(p1, c(p2)); p3 = max(p2, c(p3)); p4 = max(p3, c(p4))
     }
 
-    mutating func shift(by d: Double, length: Double) {
-        p1 -= d; p2 -= d; p3 -= d; p4 -= d
-        fit(length: length)
-    }
-
-    /// The same move on a clip of another length: its points at the same fractions of the clip.
-    func scaled(from length: Double, to other: Double) -> AxisMove {
-        guard length > 0, abs(length - other) > 1e-9 else { return self }
-        let k = other / length
-        var m = self
-        m.p1 *= k; m.p2 *= k; m.p3 *= k; m.p4 *= k
-        m.fit(length: other)
-        return m
-    }
 }
 
 /// The framing at one moment of a clip. The way there from the key before is eased at both ends when `smooth`, or at
@@ -180,29 +149,6 @@ extension ClipTransform {
         let rotation = a.rotation + (b.rotation - a.rotation) * k
         return ClipTransform(scale: scale, x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k,
                              rotation: abs(rotation) < 1e-9 ? nil : rotation)
-    }
-
-    /// The same framing with every zoom, X/Y move and keyframe moment passed through `map` (seconds into the clip),
-    /// the moves then kept within a clip `length` long.
-    func retimed(length: Double, _ map: (Double) -> Double) -> ClipTransform {
-        var t = self
-        if var z = zoom { (z.p1, z.p2, z.p3, z.p4) = (map(z.p1), map(z.p2), map(z.p3), map(z.p4)); z.fit(length: length); t.zoom = z }
-        if var m = xMove { (m.p1, m.p2, m.p3, m.p4) = (map(m.p1), map(m.p2), map(m.p3), map(m.p4)); m.fit(length: length); t.xMove = m }
-        if var m = yMove { (m.p1, m.p2, m.p3, m.p4) = (map(m.p1), map(m.p2), map(m.p3), map(m.p4)); m.fit(length: length); t.yMove = m }
-        t.keyframes = keyframes?.map { var k = $0; k.time = map(k.time); return k }
-        return t
-    }
-
-    /// The same framing on a clip of another length: its moments at the same fractions of the clip.
-    func scaled(from length: Double, to other: Double) -> ClipTransform {
-        guard length > 0, abs(length - other) > 1e-9 else { return self }
-        return retimed(length: other) { $0 * other / length }
-    }
-
-    /// After the clip's start moves later by `d` seconds, so the keyframes stay on their picture.
-    mutating func shiftKeyframes(by d: Double) {
-        guard let keys = keyframes else { return }
-        keyframes = keys.map { var k = $0; k.time -= d; return k }
     }
 
     /// The framing at `u` seconds into the clip, with any keyframes, zoom or X/Y move applied; nil when that's the

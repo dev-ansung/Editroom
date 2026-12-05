@@ -263,22 +263,12 @@ struct Clip: Identifiable, Codable, Hashable {
         let d = t - start
         let newSource = sourceTime(at: t)
         start = t
-        duration -= d
         if playsSource { sourceStart = max(0, newSource) }
-        clampFades()
-        // A zoom or X/Y move stays on the picture it was on.
-        transform?.zoom?.shift(by: d, length: duration)
-        transform?.xMove?.shift(by: d, length: duration)
-        transform?.yMove?.shift(by: d, length: duration)
-        transform?.shiftKeyframes(by: d)
+        apply(.trimHead(by: d, length: duration - d))
     }
 
     mutating func trimTail(to t: Double) {
-        duration = t - start
-        clampFades()
-        transform?.zoom?.fit(length: duration)
-        transform?.xMove?.fit(length: duration)
-        transform?.yMove?.fit(length: duration)
+        apply(.trimTail(length: t - start))
     }
 }
 
@@ -897,6 +887,34 @@ extension Project {
         return created
     }
 
+    /// Splits `c` and what's linked to it at `t` and puts in a freeze frame `hold` long showing the frame there, held at
+    /// the framing of that moment. Everything after it on those tracks moves along.
+    mutating func insertFreeze(of c: Clip, at t: Double, hold: Double, id: UUID = UUID()) {
+        var source = c.sourceTime(at: t)
+        if c.playsBackwards, let length = asset(c.assetID)?.duration { source = max(0, length - source - 0.001) }
+        let group = linked([c.id])
+        _ = split(ids: group, at: t)
+        let tracks = Set(clips.filter { group.contains($0.id) }.map(\.trackID))
+        var shifting = Set(clips.filter { tracks.contains($0.trackID) && $0.start >= t - 1e-6 }.map(\.id))
+        shifting = unlocked(linked(shifting))
+        for i in clips.indices where shifting.contains(clips[i].id) { clips[i].start += hold }
+        var f = Clip(trackID: c.trackID, kind: .video, assetID: c.assetID, start: t, duration: hold, sourceStart: source)
+        f.id = id
+        f.freeze = true
+        f.grade = c.grade
+        f.transform = c.transform?.at(t - c.start)
+        clips.append(f)
+        resolveOverlaps(keeping: shifting.union([f.id]))
+    }
+
+    /// Plays these clips backwards, or forwards again.
+    mutating func setReversed(_ ids: Set<UUID>, backwards: Bool) {
+        for i in clips.indices where ids.contains(clips[i].id) && clips[i].playsSource && clips[i].reversedFrom == nil {
+            guard let length = asset(clips[i].assetID)?.duration else { continue }
+            clips[i].setReversed(backwards, fileLength: length)
+        }
+    }
+
     mutating func remove(ids: Set<UUID>, ripple: Bool) {
         let removed = clips.filter { ids.contains($0.id) }.sorted { $0.start > $1.start }
         clips.removeAll { ids.contains($0.id) }
@@ -973,7 +991,7 @@ extension Project {
                     c.retime(snap: snapFrame, minimum: 1 / fps, change)
                     // Never past the end of its footage (a ramp left behind could have reached it).
                     if let limit = sourceLimit(c), !c.isRamped, c.sourceStart + c.sourceLength > limit + 1e-6 {
-                        c.duration = max(snapFrame(c.timelineSpan(from: c.sourceStart, to: limit)), 1 / fps)
+                        c.trimTail(to: c.start + max(snapFrame(c.timelineSpan(from: c.sourceStart, to: limit)), 1 / fps))
                     }
                     c.start += shift
                     shift += c.duration - before
@@ -1127,9 +1145,8 @@ extension Project {
             let group = linked([b.id])
             let oldEnd = b.end
             for i in clips.indices where group.contains(clips[i].id) && clips[i].playsSource && !clips[i].isRamped {
-                clips[i].sourceStart += need * clips[i].speed
-                clips[i].duration -= need
-                clips[i].clampFades()
+                clips[i].trimHead(to: clips[i].start + need)
+                clips[i].start -= need
             }
             _ = pullLeft(on: b.trackID, from: oldEnd, by: need)
         }
