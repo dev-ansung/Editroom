@@ -241,6 +241,51 @@ enum ClipEffects {
 
     // MARK: Drop shadow
 
+    // MARK: Blur and Background fill
+
+    /// A Gaussian blur of `sigma` pixels, done at a quarter or half size when it's large (the same to the eye, far
+    /// fewer pixels), on a picture whose edges are clamped so the blur doesn't darken them.
+    private static func softened(_ image: CIImage, sigma: CGFloat) -> CIImage {
+        let e = image.extent
+        guard sigma > 0.1, !e.isInfinite else { return image }
+        let ds: CGFloat = sigma > 8 ? 0.25 : (sigma > 3 ? 0.5 : 1)
+        let small = image.clampedToExtent().transformed(by: CGAffineTransform(scaleX: ds, y: ds))
+        return small.applyingGaussianBlur(sigma: sigma * ds)
+            .transformed(by: CGAffineTransform(scaleX: 1 / ds, y: 1 / ds))
+            .cropped(to: e)
+    }
+
+    /// Blur amount 0...100 as pixels at this frame size: 100 is a fifteenth of the frame's height.
+    private static func sigma(_ amount: Double, canvas: CGSize) -> CGFloat {
+        CGFloat(min(max(amount, 0), 100)) / 100 * canvas.height / 15
+    }
+
+    static func blur(_ image: CIImage, _ blur: ClipBlur, canvas: CGSize) -> CIImage {
+        softened(image, sigma: sigma(blur.amount, canvas: canvas))
+    }
+
+    /// The picture enlarged to cover the whole frame, blurred and darkened, to go behind the picture itself.
+    static func backgroundFill(_ image: CIImage, _ fill: BackgroundFill, canvas: CGSize) -> CIImage {
+        let frame = CGRect(origin: .zero, size: canvas)
+        let e = image.extent
+        guard e.width > 0, e.height > 0, !e.isInfinite else { return CIImage(color: .black).cropped(to: frame) }
+        let k = max(canvas.width / e.width, canvas.height / e.height)
+        let cover = image.transformed(by: CGAffineTransform(translationX: -e.midX, y: -e.midY)
+            .concatenating(CGAffineTransform(scaleX: k, y: k))
+            .concatenating(CGAffineTransform(translationX: canvas.width / 2, y: canvas.height / 2)))
+            .cropped(to: frame)
+        var out = softened(cover, sigma: sigma(fill.blur, canvas: canvas))
+        let dim = CGFloat(1 - min(max(fill.dim, 0), 100) / 100)
+        if dim < 0.999 {
+            out = out.applyingFilter("CIColorMatrix", parameters: [
+                "inputRVector": CIVector(x: dim, y: 0, z: 0, w: 0),
+                "inputGVector": CIVector(x: 0, y: dim, z: 0, w: 0),
+                "inputBVector": CIVector(x: 0, y: 0, z: dim, w: 0),
+            ])
+        }
+        return out.cropped(to: frame)
+    }
+
     /// The picture over its own soft shadow, the shape of what's showing of it (a masked or keyed clip's shadow follows
     /// what's left). Sizes are in points of a 1080-pixel-tall frame.
     static func shadow(_ image: CIImage, _ shadow: TextShadow, canvas: CGSize) -> CIImage {

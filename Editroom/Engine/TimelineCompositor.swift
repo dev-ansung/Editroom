@@ -53,6 +53,8 @@ struct RenderLayer {
     let dropShadow: TextShadow?
     /// Hue/Saturation and Levels, as one colour table (nil: neither, or both off).
     let adjust: Data?
+    let fill: BackgroundFill?
+    let blur: ClipBlur?
     /// A video layer's place in its file, for scrubbing from made-ahead frames (nil: not from them).
     let scrub: ScrubSource?
     /// True when the fitted source fills the entire canvas with no transparent edges (enables opaque occlusion culling).
@@ -74,6 +76,8 @@ struct RenderLayer {
         let footage = clip.kind == .video || clip.kind == .image
         adjust = footage ? ClipEffects.adjustTable(hueSaturation: clip.hueSaturation.flatMap { $0.on ? $0 : nil },
                                                    levels: clip.levels.flatMap { $0.on ? $0 : nil }) : nil
+        fill = footage ? clip.backgroundFill.flatMap { $0.on ? $0 : nil } : nil
+        blur = footage ? clip.blur.flatMap { $0.on && $0.amount > 0 ? $0 : nil } : nil
         start = clip.start - plan.leadIn
         end = clip.end + plan.tailOut
         fadeStart = clip.start
@@ -108,9 +112,10 @@ struct RenderLayer {
     /// True when this layer is 100% opaque and covers every pixel of `canvas` at time `t`,
     /// allowing the compositor to skip decoding and rendering all layers underneath it.
     func occludesCanvas(at t: Double, opacity: Double) -> Bool {
-        guard fillsCanvas, opacity >= 0.999, mask == nil, greenScreen == nil, dropShadow == nil, wipe(at: t) == nil else {
+        guard fillsCanvas || fill != nil, opacity >= 0.999, mask == nil, greenScreen == nil, dropShadow == nil, wipe(at: t) == nil else {
             return false
         }
+        if fill != nil { return true }
         if let tf = transform?.at(t - fadeStart) {
             guard tf.scale >= 1 - 1e-4 else { return false }
             let margin = (tf.scale - 1) / 2
@@ -342,11 +347,16 @@ class TimelineCompositor: NSObject, AVVideoCompositing {
                 let c = instruction.hdr ? CIColor(red: color.red, green: color.green, blue: color.blue, alpha: color.alpha, colorSpace: sRGB) ?? color : color
                 image = CIImage(color: c).cropped(to: frame)
             }
+            // The fill behind is made from the fitted picture before anything else changes it, and stays put.
+            var background = layer.fill.map { ClipEffects.backgroundFill(image, $0, canvas: size) }
+            if let blur = layer.blur { image = ClipEffects.blur(image, blur, canvas: size) }
             // Green screen, then the mask, on the clip's own picture (before Transform, so the mask goes with it).
             if let key = layer.greenScreen { image = ClipEffects.key(image, key) }
             if let mask = layer.mask { image = ClipEffects.mask(image, mask, canvas: size) }
             if let w = layer.wipe(at: t) {
-                image = image.cropped(to: CGRect(x: 0, y: 0, width: size.width * w, height: size.height))
+                let shown = CGRect(x: 0, y: 0, width: size.width * w, height: size.height)
+                image = image.cropped(to: shown)
+                background = background?.cropped(to: shown)
             }
             if let tf = layer.transform?.at(t - layer.fadeStart) {
                 // Scale about the frame's centre, then offset (Core Image's y runs up).
@@ -356,6 +366,7 @@ class TimelineCompositor: NSObject, AVVideoCompositing {
                     .concatenating(CGAffineTransform(translationX: cx + tf.x * size.width, y: cy - tf.y * size.height))
                 image = image.transformed(by: m)
             }
+            if let background { image = image.cropped(to: frame).composited(over: background) }
             // Grade and Hue/Saturation/Levels: in HDR, convert to HLG once around both cubes instead of twice.
             if layer.cube != nil || layer.adjust != nil {
                 let clipBounds = image.extent

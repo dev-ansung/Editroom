@@ -182,6 +182,8 @@ struct Clip: Identifiable, Codable, Hashable {
     var dropShadow: TextShadow?
     var hueSaturation: HueSaturation?
     var levels: LevelsAdjust?
+    var backgroundFill: BackgroundFill?
+    var blur: ClipBlur?
     /// Voice Isolation, on a sound clip.
     var voiceIsolation: VoiceIsolation?
 
@@ -339,6 +341,22 @@ struct HueSaturation: Codable, Hashable {
 
     func shift(_ r: Range) -> Shift { shifts[r] ?? Shift() }
     var isNeutral: Bool { shifts.values.allSatisfy(\.isZero) }
+}
+
+/// Fills the frame around a picture that doesn't match its shape with a blurred, enlarged copy of the picture.
+struct BackgroundFill: Codable, Hashable {
+    var on = true
+    /// 0...100.
+    var blur = 40.0
+    /// How much darker the copy is, 0...100.
+    var dim = 20.0
+}
+
+/// Gaussian blur on the clip's own picture.
+struct ClipBlur: Codable, Hashable {
+    var on = true
+    /// 0...100.
+    var amount = 20.0
 }
 
 /// Levels, as in Photoshop's input sliders: what's at `black` (0-255) or darker becomes black, at `white` or
