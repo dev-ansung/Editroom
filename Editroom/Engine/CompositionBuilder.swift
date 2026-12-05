@@ -222,8 +222,13 @@ enum CompositionBuilder {
                         layers.append(RenderLayer(clip: clip, source: .color(CIColor(red: c.r, green: c.g, blue: c.b, alpha: c.a)), cube: nil, plan: plan, fillsCanvas: c.a >= 0.999))
                     case .text:
                         guard let img = TextRenderer.image(clip.text, renderSize: canvas) else { continue }
+                        var steps: [CIImage] = []
+                        if let a = clip.text.animation, a.reveals {
+                            let ends = TextRenderer.revealSteps(clip.text.string, byWord: a.entrance == .words)
+                            steps = ends.map { TextRenderer.image(clip.text, renderSize: canvas, visible: $0) ?? img }
+                        }
                         // Titles aren't graded (one from before keeps its grade saved, but it isn't drawn), nor are solids.
-                        layers.append(RenderLayer(clip: clip, source: .image(img), cube: nil, plan: plan))
+                        layers.append(RenderLayer(clip: clip, source: .image(img), cube: nil, plan: plan, titleSteps: steps))
                     case .audio:
                         continue
                     }
@@ -594,6 +599,7 @@ enum TextRenderer {
         let style: TextStyle
         let w: Int
         let h: Int
+        let visible: Int?
     }
 
     @MainActor private static var cache: [Key: CIImage] = [:]
@@ -607,10 +613,26 @@ enum TextRenderer {
         return NSFont.systemFont(ofSize: size, weight: style.bold ? .bold : .regular)
     }
 
+    /// Where a typewriter or words entrance stops, as lengths of the string (UTF-16) showing at each step: one per
+    /// letter or word (spaces aren't steps), at most 60, the last the whole string.
+    static func revealSteps(_ string: String, byWord: Bool) -> [Int] {
+        let ns = string as NSString
+        var ends: [Int] = []
+        ns.enumerateSubstrings(in: NSRange(location: 0, length: ns.length),
+                               options: byWord ? .byWords : .byComposedCharacterSequences) { sub, range, _, _ in
+            if let sub, !sub.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { ends.append(NSMaxRange(range)) }
+        }
+        if ends.count > 60 { ends = (1...60).map { ends[$0 * ends.count / 60 - 1] } }
+        if ends.last != ns.length { ends.append(ns.length) }
+        return ends
+    }
+
+    /// The title drawn where it goes in a frame of `renderSize`. `visible`: only that much of the string (UTF-16)
+    /// shows, the rest laid out but clear, so the letters already showing stay put as more appear.
     @MainActor
-    static func image(_ style: TextStyle, renderSize: CGSize) -> CIImage? {
+    static func image(_ style: TextStyle, renderSize: CGSize, visible: Int? = nil) -> CIImage? {
         guard !style.string.isEmpty else { return nil }
-        let key = Key(style: style, w: Int(renderSize.width), h: Int(renderSize.height))
+        let key = Key(style: style, w: Int(renderSize.width), h: Int(renderSize.height), visible: visible)
         if let hit = cache[key] { return hit }
 
         let pt = CGFloat(style.size) * renderSize.height / 1080
@@ -622,6 +644,11 @@ enum TextRenderer {
             .foregroundColor: NSColor(srgbRed: c.r, green: c.g, blue: c.b, alpha: c.a),
             .paragraphStyle: para,
         ])
+        let length = (style.string as NSString).length
+        let hidden = visible.flatMap { $0 < length ? NSRange(location: max(0, $0), length: length - max(0, $0)) : nil }
+        func hide(_ s: NSMutableAttributedString) {
+            if let hidden { s.addAttributes([.foregroundColor: NSColor.clear, .strokeColor: NSColor.clear], range: hidden) }
+        }
         let kern = style.kern(atSize: pt)
         if kern != 0 {
             // After every letter but a line's last, so a centred line stays centred.
@@ -664,9 +691,11 @@ enum TextRenderer {
             let all = NSRange(location: 0, length: stroke.length)
             let ns = NSColor(srgbRed: o.r, green: o.g, blue: o.b, alpha: o.a)
             stroke.addAttributes([.foregroundColor: ns, .strokeColor: ns, .strokeWidth: 200 * outlineW / pt], range: all)
+            hide(stroke)
             ctx.setLineJoin(.round)
             stroke.draw(with: r, options: opts)
         }
+        hide(attr)
         attr.draw(with: r, options: opts)
         if shadow != nil { ctx.endTransparencyLayer() }
         NSGraphicsContext.restoreGraphicsState()
@@ -676,7 +705,7 @@ enum TextRenderer {
         let cy = (1 - style.y) * renderSize.height
         let image = CIImage(cgImage: cg).transformed(by: CGAffineTransform(
             translationX: (cx - CGFloat(w) / 2).rounded(), y: (cy - CGFloat(h) / 2).rounded()))
-        if cache.count > 64 { cache.removeAll() }
+        if cache.count > 256 { cache.removeAll() }
         cache[key] = image
         return image
     }

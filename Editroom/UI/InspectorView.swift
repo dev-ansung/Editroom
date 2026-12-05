@@ -1212,6 +1212,58 @@ struct InspectorView: View {
         }
         textOutlineSection(c, update: update)
         textShadowSection(c, update: update)
+        textAnimationSection(c, update: update)
+    }
+
+    /// How a title comes on and goes off. Folded until it's used.
+    @ViewBuilder private func textAnimationSection(_ c: Clip, update: @escaping (@escaping (inout TextStyle) -> Void) -> Void) -> some View {
+        let a = c.text.animation ?? TitleAnimation()
+        let done: (Bool) -> Void = { if !$0 { model.commitLive() } }
+        let set: (@escaping (inout TitleAnimation) -> Void) -> Void = { body in
+            model.mutate { p in
+                guard let i = p.index(of: c.id) else { return }
+                var v = p.clips[i].text.animation ?? TitleAnimation()
+                body(&v)
+                p.clips[i].text.animation = v.isNone ? nil : v
+            }
+        }
+        let live: (@escaping (inout TitleAnimation) -> Void) -> Void = { body in
+            update { s in
+                var v = s.animation ?? TitleAnimation()
+                body(&v)
+                s.animation = v
+            }
+        }
+        InspectorSection("Animation", menu: sectionMenu("Animation", source: c, targets: [c], apply: { $0.text.animation = $1.text.animation },
+                                                        remove: a.isNone ? nil : { set { $0 = TitleAnimation() } }),
+                         collapsedByDefault: true, marked: !a.isNone) {
+            titleRow("In", icon: "arrow.up.right") {
+                Picker("", selection: Binding(get: { a.entrance }, set: { v in set { $0.entrance = v } })) {
+                    ForEach(TitleAnimation.Entrance.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .frame(width: 150)
+            }
+            if a.entrance != .none {
+                ParamRow(icon: .symbol("timer"), label: "In Time", value: a.inDuration, range: 0.1...3,
+                         format: { String(format: "%.1fs", $0) }, onEditing: done,
+                         onChange: { v in live { $0.inDuration = (v * 10).rounded() / 10 } })
+            }
+            titleRow("Out", icon: "arrow.down.right") {
+                Picker("", selection: Binding(get: { a.exit }, set: { v in set { $0.exit = v } })) {
+                    ForEach(TitleAnimation.Exit.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .frame(width: 150)
+            }
+            if a.exit != .none {
+                ParamRow(icon: .symbol("timer"), label: "Out Time", value: a.outDuration, range: 0.1...3,
+                         format: { String(format: "%.1fs", $0) }, onEditing: done,
+                         onChange: { v in live { $0.outDuration = (v * 10).rounded() / 10 } })
+            }
+        }
     }
 
     /// A title's outline: on or off with its eye, its colour and how wide. Folded until it's used.
