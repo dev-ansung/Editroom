@@ -121,6 +121,7 @@ enum CompositionBuilder {
         let clipsByTrack = Dictionary(grouping: project.clips, by: \.trackID)
             .mapValues { $0.sorted { $0.start < $1.start } }
         let hasTransitions = project.clips.contains { $0.transitionIn != nil }
+        let cuts = hasTransitions ? project.stackedCuts() : []
         let tol = 0.5 / project.fps
 
         // Video
@@ -148,7 +149,7 @@ enum CompositionBuilder {
                     if hasTransitions && clip.kind != .audio {
                         let prev = index > 0 && clips[index - 1].kind != .audio && abs(clips[index - 1].end - clip.start) <= tol ? clips[index - 1] : nil
                         let next = index + 1 < clips.count && clips[index + 1].kind != .audio && abs(clips[index + 1].start - clip.end) <= tol ? clips[index + 1] : nil
-                        plan = project.transitionPlan(clip, previous: prev, next: next)
+                        plan = project.transitionPlan(clip, previous: prev, next: next, cuts: cuts)
                     } else {
                         plan = TransitionPlan()
                     }

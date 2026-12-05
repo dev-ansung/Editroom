@@ -312,6 +312,17 @@ struct TransitionEdge: Hashable {
     func progress(_ t: Double) -> Double { ((t - start) / max(1e-6, end - start)).clamped(to: 0...1) }
 }
 
+/// A transition at a cut on one video track (its index, V1 = 0), which picture clips on the tracks above that start
+/// or end at the same cut go through as well.
+struct StackedCut {
+    let track: Int
+    let time: Double
+    let start: Double
+    let end: Double
+    let fromHead: Bool
+    let kind: TransitionKind
+}
+
 /// How transitions change the way one clip is drawn: shown for longer, brought in, or taken out.
 struct TransitionPlan: Hashable {
     /// Seconds shown before the clip's start, from media before its in point.
@@ -1155,11 +1166,33 @@ extension Project {
     /// How transitions on either side of a clip change the way it's drawn.
     func transitionPlan(_ c: Clip) -> TransitionPlan {
         guard c.kind != .audio else { return TransitionPlan() }
-        return transitionPlan(c, previous: previous(touching: c), next: next(touching: c))
+        return transitionPlan(c, previous: previous(touching: c), next: next(touching: c), cuts: stackedCuts())
     }
 
+    /// Every transition on a video track, for the clips stacked above its cut.
+    func stackedCuts() -> [StackedCut] {
+        let order = Dictionary(uniqueKeysWithValues: videoTracks.enumerated().map { ($1.id, $0) })
+        return clips.compactMap { b in
+            guard let k = order[b.trackID], let t = b.transitionIn, let a = previous(touching: b),
+                  let span = transitionSpan(from: a, into: b) else { return nil }
+            return StackedCut(track: k, time: b.start, start: span.start, end: span.end, fromHead: span.fromHead, kind: t.kind)
+        }
+    }
+
+    /// How a clip stacked above a cut comes in through the cut's transition, and how long before its start it's shown.
+    /// Without the footage to start early, it comes in just after the cut instead of popping on.
+    private func stackedReveal(_ c: Clip, _ cut: StackedCut) -> (edge: TransitionEdge, leadIn: Double) {
+        let at = c.start, length = cut.end - cut.start
+        if cut.kind == .dipToBlack { return (TransitionEdge(start: at, end: cut.end, kind: .dipToBlack), 0) }
+        guard cut.fromHead else { return (TransitionEdge(start: at, end: cut.end, kind: cut.kind), 0) }
+        if headRoom(c) >= length - 1e-6 { return (TransitionEdge(start: cut.start, end: at, kind: cut.kind), length) }
+        return (TransitionEdge(start: at, end: at + min(length, c.duration), kind: cut.kind), 0)
+    }
+
+    private static func followsCuts(_ c: Clip) -> Bool { c.kind == .video || c.kind == .image || c.kind == .solid }
+
     /// O(1) variant when the caller already has clips sorted per track.
-    func transitionPlan(_ c: Clip, previous prev: Clip?, next nxt: Clip?) -> TransitionPlan {
+    func transitionPlan(_ c: Clip, previous prev: Clip?, next nxt: Clip?, cuts: [StackedCut] = []) -> TransitionPlan {
         var plan = TransitionPlan()
         guard c.kind != .audio else { return plan }
         if let a = prev, let span = transitionSpan(from: a, into: c), let kind = c.transitionIn?.kind {
@@ -1175,6 +1208,40 @@ extension Project {
                 plan.conceal = TransitionEdge(start: span.start, end: c.end, kind: kind)
             } else if !span.fromHead {
                 plan.tailOut = span.end - c.end
+            }
+        }
+        guard !cuts.isEmpty, Self.followsCuts(c), let k = videoTracks.firstIndex(where: { $0.id == c.trackID }) else { return plan }
+        // A picture clip starting or ending at a cut on a track below, with no transition of its own there, goes through
+        // that cut's transition with the shot: the halves of a stacked pair cross over as the shot below does, and a
+        // half with no partner comes in or goes out over the same stretch.
+        let tol = 0.5 / fps
+        func cut(at t: Double) -> StackedCut? {
+            cuts.filter { $0.track < k && abs($0.time - t) <= tol }.max { $0.track < $1.track }
+        }
+        if plan.reveal == nil, c.transitionIn == nil, let below = cut(at: c.start) {
+            let r = stackedReveal(c, below)
+            plan.reveal = r.edge
+            plan.leadIn = r.leadIn
+        }
+        if plan.conceal == nil, plan.tailOut == 0, nxt?.transitionIn == nil, let below = cut(at: c.end) {
+            let at = c.end, length = min(below.end - below.start, c.duration)
+            if below.kind == .dipToBlack {
+                plan.conceal = TransitionEdge(start: below.start, end: at, kind: .dipToBlack)
+            } else if let partner = nxt.flatMap({ Self.followsCuts($0) ? stackedReveal($0, below).edge : nil }) {
+                // Shown until its partner, coming in over it, is all the way in.
+                let needed = partner.start >= at - 1e-6 ? partner.end - at : 0
+                if needed > 1e-6 {
+                    if tailRoom(c) >= needed - 1e-6 { plan.tailOut = needed }
+                    else { plan.conceal = TransitionEdge(start: at - length, end: at, kind: below.kind) }
+                }
+            } else {
+                let needed = max(0, below.end - at)
+                if tailRoom(c) >= needed - 1e-6 {
+                    plan.conceal = TransitionEdge(start: below.start, end: at + needed, kind: below.kind)
+                    plan.tailOut = needed
+                } else {
+                    plan.conceal = TransitionEdge(start: at - length, end: at, kind: below.kind)
+                }
             }
         }
         return plan

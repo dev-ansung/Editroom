@@ -101,16 +101,18 @@ struct RenderLayer {
         if fadeIn > 0 { o = min(o, inCurve.apply((ft - fadeStart) / fadeIn)) }
         if fadeOut > 0 { o = min(o, outCurve.apply((fadeEnd - ft) / fadeOut)) }
         if let r = reveal, r.kind != .wipe { o *= r.progress(t) }
-        if let c = conceal { o *= 1 - c.progress(t) }
+        if let c = conceal, c.kind != .wipe { o *= 1 - c.progress(t) }
         if let motion { o *= motion.state(at: t, start: fadeStart, end: fadeEnd, height: 0).alpha }
         return max(0, min(1, o))
     }
 
-    /// For a wipe in progress, how much of the picture (from the left) is showing.
-    func wipe(at t: Double) -> Double? {
-        guard let r = reveal, r.kind == .wipe, t < r.end else { return nil }
-        let p = r.progress(t)
-        return p * p * (3 - 2 * p)
+    /// For a wipe in progress, the part of the frame's width (0 at the left, 1 at the right) the picture shows in: a
+    /// wipe in grows from the left, a wipe out goes from the left.
+    func wipe(at t: Double) -> ClosedRange<Double>? {
+        func eased(_ p: Double) -> Double { p * p * (3 - 2 * p) }
+        if let r = reveal, r.kind == .wipe, t < r.end { return 0...eased(r.progress(t)) }
+        if let c = conceal, c.kind == .wipe, t > c.start { return eased(c.progress(t))...1 }
+        return nil
     }
 
     /// True when this layer is 100% opaque and covers every pixel of `canvas` at time `t`,
@@ -425,11 +427,6 @@ class TimelineCompositor: NSObject, AVVideoCompositing {
             // Green screen, then the mask, on the clip's own picture (before Transform, so the mask goes with it).
             if let key = layer.greenScreen { image = ClipEffects.key(image, key) }
             if let mask = layer.mask { image = ClipEffects.mask(image, mask, canvas: size) }
-            if let w = layer.wipe(at: t) {
-                let shown = CGRect(x: 0, y: 0, width: size.width * w, height: size.height)
-                image = image.cropped(to: shown)
-                background = background?.cropped(to: shown)
-            }
             if let tf = layer.transform?.at(t - layer.fadeStart) {
                 // Scale about the frame's centre, then offset (Core Image's y runs up).
                 let cx = size.width / 2, cy = size.height / 2
@@ -437,6 +434,12 @@ class TimelineCompositor: NSObject, AVVideoCompositing {
                     .concatenating(CGAffineTransform(scaleX: tf.scale, y: tf.scale))
                     .concatenating(CGAffineTransform(translationX: cx + tf.x * size.width, y: cy - tf.y * size.height))
                 image = image.transformed(by: m)
+            }
+            // A wipe crosses the frame, wherever the picture has been moved to, so stacked pictures wipe together.
+            if let w = layer.wipe(at: t) {
+                let shown = CGRect(x: size.width * w.lowerBound, y: 0, width: size.width * (w.upperBound - w.lowerBound), height: size.height)
+                image = image.cropped(to: shown)
+                background = background?.cropped(to: shown)
             }
             if let background { image = image.cropped(to: frame).composited(over: background) }
             // Grade and Hue/Saturation/Levels: in HDR, convert to HLG once around both cubes instead of twice.
