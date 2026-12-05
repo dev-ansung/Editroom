@@ -544,7 +544,7 @@ final class MagicAgent: ObservableObject {
                 "--tools", "WebSearch,WebFetch",
                 "--allowedTools", "mcp__editroom", "WebSearch", "WebFetch",
                 "--disallowedTools", "mcp__editroom__auto_edit", "mcp__editroom__import_media", "mcp__editroom__save_project",
-                "mcp__editroom__export",
+                "mcp__editroom__new_project", "mcp__editroom__open_project", "mcp__editroom__export",
             ]
             if !model(for: kind).isEmpty { p.arguments! += ["--model", model(for: kind)] }
             if !effort(for: kind).isEmpty { p.arguments! += ["--effort", effort(for: kind)] }
