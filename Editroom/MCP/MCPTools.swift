@@ -69,6 +69,9 @@ enum MCPTools {
                 })
             }
         }
+        // What it worked on is left selected, as if its cursor had clicked it, so the Inspector shows it.
+        let touched = Set(edits.flatMap(\.clipIDs)).filter { model.project.clip($0) != nil }
+        if !touched.isEmpty { model.selection = touched }
     }
 
     /// Scrolls the timeline so what's being edited is in view.

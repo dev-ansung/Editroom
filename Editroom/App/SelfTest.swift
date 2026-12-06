@@ -2607,9 +2607,11 @@ enum SelfTest {
                 _ = await call("trim_clip", ["clip_id": first, "end": 2.5])
                 _ = await call("set_transition", ["clip_id": second, "kind": "dissolve", "duration": 0.4])
                 _ = await call("set_grade", ["clip_ids": [second], "look": "Mono", "exposure": 0.3])
+                let selectedOK = m.selection == Set([UUID(uuidString: second)].compactMap { $0 })
                 let (split, _) = await call("split_clip", ["clip_id": second, "at": 4.0])
                 let right = ((split as? [String: Any])?["right"] as? [[String: Any]])?.first?["id"] as? String ?? ""
                 _ = await call("delete_clips", ["clip_ids": [right], "ripple": true])
+                let goneOK = UUID(uuidString: right).map { !m.selection.contains($0) } ?? false
                 let (_, bad) = await call("move_clip", ["clip_id": "nope", "start": 1.0])
                 let q = m.project
                 let v1 = q.clips.filter { $0.kind == .video }.sorted { $0.start < $1.start }
@@ -2619,8 +2621,8 @@ enum SelfTest {
                 // Seven changes, seven undos back to empty.
                 for _ in 0..<7 { m.undo() }
                 let undoOK = m.project.clips.isEmpty
-                good = shapeOK && gradeOK && audioOK && undoOK && bad != nil
-                detail = "v1=\(v1.map { "\($0.start)-\($0.end)" }) grade=\(gradeOK) audio=\(audioOK) undo=\(undoOK) error=\(bad ?? "none")"
+                good = shapeOK && gradeOK && audioOK && undoOK && selectedOK && goneOK && bad != nil
+                detail = "v1=\(v1.map { "\($0.start)-\($0.end)" }) grade=\(gradeOK) audio=\(audioOK) undo=\(undoOK) selected=\(selectedOK) deselectedGone=\(goneOK) error=\(bad ?? "none")"
             }
             log("MCP TOOLS \(good ? "OK" : "FAIL") \(detail)")
             ok = ok && good
